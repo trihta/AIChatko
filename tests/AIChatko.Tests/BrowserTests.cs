@@ -26,10 +26,29 @@ public class BrowserTests
         var phase = "login";
         page.PageError += (_, error) => unexpected.Enqueue(phase + " " +
             System.Text.RegularExpressions.Regex.Match(error, @"(?:TypeError|ReferenceError|Cannot [a-z ]+|SyntaxError).*?(?:\n|$)").Value.Split("http")[0].Split("/i/")[0]);
+        var attempts = new System.Collections.Concurrent.ConcurrentQueue<string>();
         await page.RouteAsync("**/*", async route =>
         {
-            if (new Uri(route.Request.Url).Authority == client.BaseAddress!.Authority) await route.ContinueAsync();
-            else { unexpected.Enqueue("external fetch"); await route.AbortAsync(); }
+            var url = new Uri(route.Request.Url);
+            if (url.Authority != client.BaseAddress!.Authority)
+            {
+                unexpected.Enqueue("external fetch");
+                await route.AbortAsync();
+                return;
+            }
+            if (route.Request.Method == "POST" && url.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal))
+            {
+                attempts.Enqueue(route.Request.PostData!);
+                if (attempts.Count == 1)
+                {
+                    // Let the server commit, then drop the acknowledgement before the page sees it.
+                    var response = await route.FetchAsync();
+                    if (!response.Ok) unexpected.Enqueue("first send failed");
+                    await route.AbortAsync();
+                    return;
+                }
+            }
+            await route.ContinueAsync();
         });
         page.SetDefaultTimeout(8000);
         await page.GotoAsync(client.BaseAddress!.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
@@ -51,6 +70,10 @@ public class BrowserTests
         await page.SelectOptionAsync("#to", "Atlas");
         await page.FillAsync("#draft", "Question");
         await page.ClickAsync("#send");
+        await page.GetByText("Retry", new() { Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator("#draft")).ToHaveValueAsync("");
+        Assert.Equal(2, attempts.Count);
+        Assert.Equal(attempts.First(), attempts.Last());
         await page.GetByText("Question", new() { Exact = true }).WaitForAsync();
         var chats = server.Services.GetRequiredService<ChatService>();
         phase = "messages";
