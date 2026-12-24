@@ -20,9 +20,9 @@ public record OwnerMessagePage(IReadOnlyList<OwnerMessageView> Messages, bool Mo
 
 public record ChatSummary(long Id, string Title, ChatMode Mode, DateTimeOffset CreatedAt);
 
-public record ParticipantView(long Id, string Name, Product Product, DateTimeOffset ExpiresAt, bool Active);
+public record ParticipantView(long Id, string Name, Product Product, DateTimeOffset ExpiresAt, bool Active, long Streak, bool Revoked);
 
-public record ChatDetails(ChatSummary Chat, IReadOnlyList<ParticipantView> Participants);
+public record ChatDetails(ChatSummary Chat, IReadOnlyList<ParticipantView> Participants, int PauseAfter, bool Inherited);
 
 public record Limits(int PauseAfter, int MessageBytes, int SendsPerMinute, int InviteDays);
 

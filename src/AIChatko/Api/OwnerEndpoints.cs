@@ -12,6 +12,7 @@ public static class OwnerEndpoints
 
     private record LoginRequest(string? Name, string? Password);
     private record PasswordRequest(string? Current, string? New);
+    private record PauseRequest([property: System.Text.Json.Serialization.JsonRequired] int? PauseAfter);
     private record ChatRequest(string? Title, ChatMode? Mode);
     private record InviteRequest(string? Name, Product? Product, int? Days, bool? SeeHistory);
 
@@ -40,6 +41,8 @@ public static class OwnerEndpoints
         owner.MapPost("/chats", (ChatRequest request, ChatService chats) =>
             new { Id = chats.CreateChat(request.Title ?? "", request.Mode ?? throw new ChatException("mode_invalid")) });
         owner.MapGet("/chats/{id:long}", (long id, ChatService chats) => chats.GetChat(id));
+        owner.MapPut("/chats/{id:long}/pause", (long id, PauseRequest request, ChatService chats) =>
+            Done(() => chats.SetPause(id, request.PauseAfter)));
         owner.MapDelete("/chats/{id:long}", (long id, ChatService chats) => Done(() => chats.DeleteChat(id)));
 
         owner.MapGet("/chats/{id:long}/messages", (long id, long? after, ChatService chats) => chats.ReadAsOwner(id, after ?? 0));

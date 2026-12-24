@@ -19,7 +19,9 @@ public sealed class Database
         using var connection = Open();
         connection.Exec("PRAGMA journal_mode = WAL");
         using var schema = new StreamReader(typeof(Database).Assembly.GetManifestResourceStream("schema.sql")!);
+        using var migration = connection.BeginTransaction();
         connection.Exec(schema.ReadToEnd());
+        migration.Commit();
     }
 
     public SqliteConnection Open()
