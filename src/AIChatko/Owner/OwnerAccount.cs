@@ -74,7 +74,7 @@ public sealed class OwnerAccount(Database database, TimeProvider clock)
         return true;
     }
 
-    // Passive streams must never extend the lifetime of a login.
+    // This check only reads expiry. Reconnects and automatic page reads can extend the sliding login even on an unattended tab.
     public bool SessionValid(string token)
     {
         using var db = database.Open();

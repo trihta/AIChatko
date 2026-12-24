@@ -90,3 +90,11 @@ The implementation is on work/002-web-app only. Tilen will arrange the independe
 - The exact tip's run and diff counts go in the handoff outside this commit. Any follow-up commit including review records needs its own checks and a new exact SHA decision. Wait for Tilen's independent review and explicit merge approval.
 
 The browser reported a script error once at 3b0655b without a captured cause. It did not recur at 8ad6d3e before the defensive logout change. Later runs include phase diagnostics. Do not treat the original cause as proven. Browser coverage includes canceling deletion. The API suite covers deletion, but confirming it through the UI is still a manual review case.
+
+## Review repairs · 2026-12-24
+
+Tilen authorized Codex to repair W1 and W2 on work/002-web-app from bf2d118, record W5, and leave the review and main unchanged. Same Standard profile, core pin and High review gate. Independent recheck pending.
+
+- W1 before implementation. During incoming replies keep the focused chat, participant action, dialog return target and recipient options. New recipients must wait until the selector is idle. Both mobile drawers take and return focus.
+- W2 before implementation. Overlapping failures must produce one retry chain with increasing intervals and a ceiling. Count actual requests during a sustained outage and check recovery.
+- W5 accepted by Tilen on 2026-12-24. The stream check alone does not renew a session. Automatic authenticated reads and reconnects can keep the seven-day sliding login alive on an unattended tab. Keep this behavior.
