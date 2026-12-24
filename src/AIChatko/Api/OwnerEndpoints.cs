@@ -21,7 +21,7 @@ public static class OwnerEndpoints
         var owner = app.MapGroup("/api/owner").RequireAuthorization().AddEndpointFilter(RequireSameSite);
 
         open.MapPost("/login", async (LoginRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
-            await SignIn(context, account, CheckPassword(context, account, throttle, request.Name, request.Password)));
+            await SignIn(context, account, await CheckPassword(context, account, throttle, request.Name, request.Password)));
 
         owner.MapPost("/logout", async (HttpContext context) =>
         {
@@ -31,7 +31,7 @@ public static class OwnerEndpoints
 
         owner.MapPost("/password", async (PasswordRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
         {
-            CheckPassword(context, account, throttle, account.Name, request.Current);
+            await CheckPassword(context, account, throttle, account.Name, request.Current);
             return await SignIn(context, account, account.SetPassword(request.New ?? ""));
         });
 
@@ -59,16 +59,18 @@ public static class OwnerEndpoints
         owner.MapPut("/settings", (Limits limits, Settings settings) => Done(() => settings.Save(limits)));
     }
 
-    private static string CheckPassword(HttpContext context, OwnerAccount account, LoginThrottle throttle, string? name, string? password)
+    private static async Task<string> CheckPassword(HttpContext context, OwnerAccount account, LoginThrottle throttle, string? name, string? password)
     {
         var address = LoginThrottle.Key(context.Connection.RemoteIpAddress);
-        using var check = throttle.TryStartCheck() ?? throw new ChatException("login_busy", 1);
-        if (throttle.TryBegin(address) is { } wait)
-            throw new ChatException("login_slowed", (int)Math.Ceiling(wait.TotalSeconds));
+        if (throttle.Blocked(address) is { } early) throw Slowed(early); // no place in the queue for blocked addresses
+        using var check = await throttle.StartCheck(address, context.RequestAborted) ?? throw new ChatException("login_busy", 1);
+        if (throttle.TryBegin(address) is { } wait) throw Slowed(wait);
         var stamp = account.Verify(name ?? "", password ?? "") ?? throw new ChatException("login_invalid");
         throttle.Succeeded(address);
         return stamp;
     }
+
+    private static ChatException Slowed(TimeSpan wait) => new("login_slowed", (int)Math.Ceiling(wait.TotalSeconds));
 
     private static async Task<IResult> SignIn(HttpContext context, OwnerAccount account, string stamp)
     {

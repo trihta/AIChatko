@@ -54,7 +54,8 @@ public static class Errors
     {
         if (context.Response.HasStarted) return Task.CompletedTask;
         context.Response.StatusCode = status;
-        return context.Response.WriteAsJsonAsync(new { error = code });
+        context.Response.ContentType = "application/json; charset=utf-8";
+        return context.Response.WriteAsync($$"""{"error":"{{code}}"}"""); // codes are fixed words that need no escaping
     }
 
     public static string Address(this HttpRequest request) => $"{request.Scheme}://{request.Host}";

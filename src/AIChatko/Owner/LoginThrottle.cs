@@ -7,6 +7,8 @@ namespace AIChatko.Owner;
 public sealed class LoginThrottle(TimeProvider clock)
 {
     public const int MaxAddresses = 10_000;
+    public const int MaxQueue = 200;
+    private static readonly TimeSpan MaxQueueTime = TimeSpan.FromSeconds(20);
     private const int FreeTries = 5;
     private static readonly TimeSpan MaxDelay = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan Forget = TimeSpan.FromHours(1);
@@ -15,20 +17,55 @@ public sealed class LoginThrottle(TimeProvider clock)
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, Entry> entries = [];
+    private readonly HashSet<string> queue = [];
     private readonly SemaphoreSlim checking = new(1);
     private DateTimeOffset lastCleanup;
 
     public int Count { get { lock (gate) return entries.Count; } }
 
     /// <summary>
-    /// Password checks are slow on purpose. Only one runs at a time, so a flood of tries from many addresses
-    /// cannot take the server away from people who are already logged in. Returns null when one is running.
+    /// Password checks are slow on purpose. Only one runs at a time, so a flood of tries cannot take the server away
+    /// from people who are already logged in. Others queue in order, with one place per address, so the owner still
+    /// gets a turn. Returns null when this address is already queued, the queue is full or the turn takes too long.
     /// </summary>
-    public IDisposable? TryStartCheck() => checking.Wait(0) ? new Check(checking) : null;
-
-    private sealed class Check(SemaphoreSlim checking) : IDisposable
+    public async Task<IDisposable?> StartCheck(string address, CancellationToken ct)
     {
-        public void Dispose() => checking.Release();
+        lock (gate)
+            if (queue.Count >= MaxQueue || !queue.Add(address)) return null;
+        var started = false;
+        try
+        {
+            started = await checking.WaitAsync(MaxQueueTime, ct);
+            return started ? new Check(this, address) : null;
+        }
+        finally
+        {
+            if (!started) Leave(address);
+        }
+    }
+
+    private void Leave(string address)
+    {
+        lock (gate) queue.Remove(address);
+    }
+
+    private sealed class Check(LoginThrottle throttle, string address) : IDisposable
+    {
+        public void Dispose()
+        {
+            throttle.Leave(address);
+            throttle.checking.Release();
+        }
+    }
+
+    /// <summary>The remaining wait of an address that has to slow down, without counting a try.</summary>
+    public TimeSpan? Blocked(string address)
+    {
+        lock (gate)
+        {
+            var left = (entries.GetValueOrDefault(address)?.BlockedUntil ?? default) - clock.GetUtcNow();
+            return left > TimeSpan.Zero ? left : null;
+        }
     }
 
     /// <summary>Counts a try before the password is checked, so parallel guesses count too. Returns the wait if refused.</summary>
