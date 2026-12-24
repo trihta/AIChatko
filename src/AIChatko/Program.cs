@@ -26,6 +26,10 @@ builder.Services.AddSingleton<InviteService>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddSingleton<OwnerAccount>();
 builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddMcpServer()
+    .WithHttpTransport(options => options.Stateless = true) // every call carries its invite, so a restart loses nothing
+    .WithTools<McpTools>()
+    .WithRequestFilters(filters => filters.AddCallToolFilter(McpTools.WithErrorCodes));
 
 builder.Services.AddDataProtection()
     .SetApplicationName("AIChatko")
@@ -61,6 +65,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapOwner();
 app.MapAi();
+app.MapMcp("/mcp");
 app.Services.GetRequiredService<Database>(); // fail at startup, not at the first request, if storage is unusable
 app.Run();
 return 0;
