@@ -7,6 +7,7 @@ using Microsoft.Playwright;
 
 namespace AIChatko.Tests;
 
+[Collection("Browser server")]
 [Trait("Domain", "Web")]
 public class LiveBrowserTests
 {
