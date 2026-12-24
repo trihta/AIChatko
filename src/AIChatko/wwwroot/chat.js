@@ -12,6 +12,7 @@ let leaving = false
 function leave() {
     if (leaving) return
     leaving = true
+    clearTimeout(retryTimer)
     source?.close()
     drafts.clear()
     $('link').value = ''
@@ -190,41 +191,52 @@ async function reconcile() {
         if (!page.more) break
     } while (true)
 }
+const initialDelay = 2000
+let retryTimer = null, retryDelay = initialDelay
+
+function retry() {
+    if (leaving || retryTimer !== null) return
+    // Stop native EventSource retries so stream and read failures share one clock.
+    source?.close()
+    $('live').textContent = 'Reconnecting…'
+    retryTimer = setTimeout(connect, retryDelay)
+    retryDelay = Math.min(30000, retryDelay * 2)
+}
+
 async function refresh() {
-    if (leaving) return
+    if (leaving || retryTimer !== null) return
     pending = true
     if (running) return
     running = true
     try {
-        while (pending) {
+        while (pending && retryTimer === null) {
             pending = false
             await reconcile()
         }
-        if (source?.readyState === EventSource.OPEN) $('live').textContent = 'Live'
-    } catch(e) {
-        if (leaving) return
-        $('live').textContent = 'Reconnecting…'
-        setTimeout(refresh, 2000)
+        if (!leaving && source?.readyState === EventSource.OPEN) {
+            retryDelay = initialDelay
+            $('live').textContent = 'Live'
+        }
+    } catch {
+        retry()
     } finally { running = false }
 }
 function connect() {
     if (leaving) return
+    clearTimeout(retryTimer)
+    retryTimer = null
     source?.close()
-    source = new EventSource('/api/owner/events')
-    source.onmessage = refresh
-    source.onerror = () => {
-        if (leaving) return
-        $('live').textContent = 'Reconnecting…'
-        refresh()
-        if (source.readyState === EventSource.CLOSED) setTimeout(connect,3000)
-    }
+    const stream = new EventSource('/api/owner/events')
+    source = stream
+    stream.onmessage = () => { if (source === stream) refresh() }
+    stream.onerror = () => { if (source === stream) retry() }
+    refresh()
 }
 function start() {
     $('login').hidden = true
     $('workspace').hidden = false
     connect()
-    refresh()
-    window.addEventListener('online', () => { connect(); refresh() })
+    window.addEventListener('online', connect)
     window.addEventListener('pageshow', event => { if (event.persisted) leave() })
     setInterval(() => {
         if (details?.participants.some(p => p.active && Date.parse(p.expiresAt) <= Date.now())) refresh()

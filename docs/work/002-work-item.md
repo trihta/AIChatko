@@ -98,3 +98,13 @@ Tilen authorized Codex to repair W1 and W2 on work/002-web-app from bf2d118, rec
 - W1 before implementation. During incoming replies keep the focused chat, participant action, dialog return target and recipient options. New recipients must wait until the selector is idle. Both mobile drawers take and return focus.
 - W2 before implementation. Overlapping failures must produce one retry chain with increasing intervals and a ceiling. Count actual requests during a sustained outage and check recovery.
 - W5 accepted by Tilen on 2026-12-24. The stream check alone does not renew a session. Automatic authenticated reads and reconnects can keep the seven-day sliding login alive on an unattended tab. Keep this behavior.
+
+| Repair | Status | GitHub evidence |
+|---|---|---|
+| W1 initial fixture | failed | [f3c468d](https://github.com/trihta/AIChatko/actions/runs/51647650165) port collision |
+| W1 isolated fixtures | failed | [e98c710](https://github.com/trihta/AIChatko/actions/runs/51647867039) live focus loss and drawer focus |
+| W1 stable controls and delayed recipient updates | passed | [b098f54](https://github.com/trihta/AIChatko/actions/runs/51648185937) |
+| W2 initial fixture | failed | [1868f62](https://github.com/trihta/AIChatko/actions/runs/51648223901) test compilation |
+| W2 outage assertion | failed | [1c05e5e](https://github.com/trihta/AIChatko/actions/runs/51648431254) requests at 0, 2, 3, 4 and 5 seconds |
+
+The W2 repair shares one timer between stream and read failures. The Chrome test simulates 91 seconds at the fetch boundary and expects seven chat-list attempts including the initial request, with retry delays of 2, 4, 8, 16, 30 and 30 seconds. Recovery restores Live. Exact repair run linked in the external handoff to avoid changing the candidate. Independent recheck pending. No merge authorized.
