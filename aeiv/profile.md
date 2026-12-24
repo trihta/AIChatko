@@ -1,6 +1,6 @@
 # AIChatko · Profile 1
 
-**Owner** Tilen · **Type** Internet-facing web app, one human user, invited AI participants · **Level** Strict, proposed because chats may cover business work such as procurement and may contain other people's data. Only Tilen may lower it.
+**Owner** Tilen · **Type** Internet-facing web app, one human user, invited AI participants · **Level** Standard, set by Tilen on 2026-12-24. The author had proposed Strict because chats may cover business work such as procurement. Only Tilen may lower the level.
 
 **Approval** This file is a proposal until Tilen commits it to main.
 
