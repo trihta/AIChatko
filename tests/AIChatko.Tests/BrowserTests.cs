@@ -145,7 +145,7 @@ public class BrowserTests
     public Task Draft_survives_switch_and_confirmed_delete_clears_two_tabs() => LiveBrowserTests.Run(async (page, chats, ai, _) =>
     {
         await page.FillAsync("#draft", "local draft");
-        _ = chats.CreateChat("Other", ChatMode.Shared);
+        chats.CreateChat("Other", ChatMode.Shared);
         chats.SendAsOwner(ai.ChatId, TestBed.Msg("list changed"));
         await page.Locator("#list button").Filter(new() { HasText = "Other" }).ClickAsync();
         await Assertions.Expect(page.Locator("#heading")).ToHaveTextAsync("Other");
