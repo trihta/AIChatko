@@ -5,7 +5,7 @@
 | Owner, contributors, roles | Owner: Tilen. Author: Claude (planning, code, tests). Reviewer: a fresh AI session that did not contribute, to be named in the review record |
 | Authorized scope | Build step 1 of [the brief](../brief.md): chat service, storage, owner login, visibility rules, limits, HTTPS API and the product setting on invites. Work happens on branch `work/001-chat-service` |
 | Exclusions | Web pages and live updates, usage figures, MCP, Docker and deployment, backup, Ollama bridge, usage scripts. No merge into main, deployment or real data |
-| Approval reference | Tilen approved the brief and profile in the project conversation on 2026-12-24 and committed them as 885d926. Approval of the plan: pending |
+| Approval reference | Tilen approved the brief and profile in the project conversation on 2026-12-24 and committed them as 885d926. Tilen approved the plan and its seven decisions on 2026-12-24 at 09:42 |
 | Approved profile revision | main @ 885d9269f491bbf181a904e081edc3825c692a6f |
 | Core pin | trihta/AEIV @ db082a5fd255153f37afd51a52bc260b6c97577e. Local core blob ccc24ebec609a9785b998becbe76a2ebbcf975f1 equals the pinned blob. Checked 2026-12-24 |
 | Review level | Standard |
@@ -53,5 +53,5 @@ Revision: none yet · displayed version: 1 · compatibility: first version, no e
 - Outstanding: 0 unreviewed merges. Next trigger: independent review before main, because risk is High
 - Specialist approval: not required
 - Owner decision: pending
-- Current state: plan written, no code
-- Next safe action: Tilen reviews [the plan](001-plan.md)
+- Current state: plan approved, implementation in progress
+- Next safe action: continue [the plan](001-plan.md) at the first unchecked task
