@@ -64,7 +64,7 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 | Tests notice broken rules | passed | 28 rules were broken on purpose, one at a time. Each made at least one test fail. The test for missed messages catches its fault in most runs, not all, because it depends on timing |
 | Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
 | Vulnerable package scan | passed | No known vulnerabilities in app or tests |
-| Secret scan (gitleaks) | blocked | Needs `sum.golang.org` to verify the scanner download |
+| Secret scan (gitleaks 8.30.1) | passed | Files and all 24 commits scanned at 37f0a60, no leaks. A planted fake token was detected. No exclusions |
 | Independent review | passed | See [review 001](../reviews/001-review.md). Security and project organization passed at 96dd2fe, for step 1 only |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
@@ -86,6 +86,8 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 
 - Outstanding: 0 unreviewed merges. Independent review is required before main, because risk is High
 - Specialist approval: not required
-- Questions for Tilen: review findings F5 (logout) and F11 (inviting the same AI again)
+- Decided by Tilen on 2026-12-24, to be built in step 2:
+  - F5: logging out must not end logins on other devices. Each login gets its own record, so logging out ends exactly that one, including copies of its cookie. AIs are not affected by the owner's login
+  - F11: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
 - Owner decision: pending
-- Next safe action: complete the gitleaks scan, then ask Tilen to decide on the exact commit
+- Next safe action: Tilen decides on merging the exact commit. Then plan step 2

@@ -67,6 +67,6 @@ Limited to the changes since 0164ff6. Conclusions are for the whole branch.
 | N2 | Important before deployment | Login flood, for step 4 |
 | R1, rest of N3 | Minor | After a deletion while another program reads the database, the text stays in the write-ahead log until the next chat deletion or a clean shutdown, and nothing reports it. For step 4: check the result, log a warning without content and retry |
 | N4 | Minor | Test for missed messages depends on timing |
-| F5, F11 | Minor | Questions for Tilen |
+| F5, F11 | Minor | Decided by Tilen, to be built in step 2. See the work item |
 
 The reviewer sees no need for another code review if only records in `docs/` change after 96dd2fe.
