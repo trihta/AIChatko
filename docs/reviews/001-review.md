@@ -4,7 +4,7 @@ Profile main @ 885d926 · core pin db082a5 · level Standard · trigger: High-ri
 
 | Proposed candidate | Work ID | Risk | Coverage status |
 |---|---|---|---|
-| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Final recheck at 96dd2fe: both passed |
+| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Recheck at 96dd2fe: both passed. External review at 8dbe85a: ten findings. Recheck of the fixes: pending |
 
 No merges are outstanding. No files were excluded.
 
@@ -70,3 +70,20 @@ Limited to the changes since 0164ff6. Conclusions are for the whole branch.
 | F5, F11 | Minor | Decided by Tilen, to be built in step 2. See the work item |
 
 The reviewer sees no need for another code review if only records in `docs/` change after 96dd2fe.
+
+## External review, commit 8dbe85a
+
+[Findings](001-independent-findings.md) recorded by Tilen on 2026-12-24 from another AI. Numbers follow the order of that table. The author tried to reproduce each finding before changing code.
+
+| ID | Severity given | Reproduced | Response |
+|---|---|---|---|
+| E1 | High | Yes | Fixed. A private message addressed to "Owner" was readable by every AI. Now refused, and the visibility rule excludes it as well |
+| E2 | High | Yes | Fixed. Each login has its own record, ended by logout |
+| E3 | High | Yes, but only by code inside the app, not over HTTP | Fixed before MCP uses the same service. Chat, mode and product are always loaded from the database |
+| E4 | Medium | Yes | Fixed. Expiry is noticed at the moment it happens, so hidden messages no longer change it. Hidden messages still cause an internal recheck that the AI cannot see |
+| E5 | Medium | By a test on the new code | Fixed. A password change or login is refused if the password changed after it was checked |
+| E6 | Medium | By reading | Open for step 4, which adds the HTTPS proxy. In known risks |
+| E7 | Medium | Yes | Fixed. Only one of two overlapping waits can deliver a page |
+| E8 | Medium | Partly | No change to the code. A page read just before a revocation can still arrive, as if it had been sent a moment earlier. A message written after the revocation is never delivered, and a new test proves it. Checking again would only shorten this moment, not remove it |
+| E9 | Low | Yes, by reading | Fixed. The test compares every row and column |
+| E10 | Low | Yes | Fixed. The test forces the exact moment and caught the fault in three of three runs |

@@ -48,6 +48,8 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 | Password checks run one at a time, with a queue of 200 and one place per address | Review F2: a login flood slowed the whole server |
 | Deleting a chat overwrites its text and clears the write-ahead log | Review F6: deleted text stayed in the file |
 | Stopping the app ends waiting requests with `shutting_down` | Review F10: a restart took up to 25 seconds |
+| Each login has a record in the new table `owner_session` | A copied cookie must end with logout (F5, E2) |
+| New error code `password_changed` | External review E5: a stale request could overwrite a newer password |
 | Column `history_after_seq` instead of `visible_from_seq`, new column `to_owner` | Clearer name, and AIs in shared chats can address the owner |
 | More error codes than listed | Every failure has a code. Full list in the [README](../../README.md) |
 | Test package Microsoft.Extensions.TimeProvider.Testing 10.11.1 | Provides the controllable clock the plan requires. Not part of the app |
@@ -55,17 +57,17 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 
 ## Candidate and checks
 
-Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits on the branch change only records in `docs/` · displayed version 1 · compatibility: first version, no earlier data · recovery: delete the branch. No users or data are affected.
+Checks ran on commit `a515cf4`. Later commits on the branch change only records in `docs/` and the GitHub checks · displayed version 1 · compatibility: first version, no earlier data · recovery: delete the branch. No users or data are affected.
 
 | Check | Status | Evidence, exclusions and gaps |
 |---|---|---|
 | Build | passed | 0 warnings, 0 errors |
-| Full suite | passed | 100 of 100, four runs in a row |
-| Tests notice broken rules | passed | 28 rules were broken on purpose, one at a time. Each made at least one test fail. The test for missed messages catches its fault in most runs, not all, because it depends on timing |
+| Full suite | passed | 110 of 110, three runs in a row. GitHub also runs it on every push, see the Checks page of the commit |
+| Tests notice broken rules | passed | 28 rules were broken on purpose before the external review and 13 more after it, one at a time. Each made at least one test fail. The test for missed messages no longer depends on timing |
 | Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
 | Vulnerable package scan | passed | No known vulnerabilities in app or tests |
-| Secret scan (gitleaks 8.30.1) | passed | Files and all 24 commits scanned at 37f0a60, no leaks. A planted fake token was detected. No exclusions |
-| Independent review | passed | See [review 001](../reviews/001-review.md). Security and project organization passed at 96dd2fe, for step 1 only |
+| Secret scan (gitleaks 8.30.1) | passed | Clean at 8dbe85a, files and all commits. Repeated by GitHub on every push |
+| Independent review | pending | First reviewer passed 96dd2fe. An external review at 8dbe85a then found ten more points. The fixes need a recheck, see [review 001](../reviews/001-review.md) |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
 
@@ -80,14 +82,16 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 - A flood larger than the queue still blocks new logins, but not existing ones. A sender with a large IPv6 block can do this alone, at about 25 tries per second. Password changes are affected too. Step 4 must limit connections before they reach the app and count larger IPv6 blocks together.
 - If another program is reading the database during a deletion, the text stays in the write-ahead log until the next chat deletion or a clean shutdown. Step 4 must keep backup from causing this.
 - `WaitingTests.Disconnected_client_leaves_nothing_waiting` failed once on commit f08279d. The cause was not found: about 100 later runs passed and attempts to provoke it did not succeed. Its real-time limit was raised from 1 to 15 seconds, and the helper now reports a late start clearly, which the reviewer considers the likely cause. Keep the full output if it fails again.
+- Behind an HTTPS proxy the app would build `http://` links and refuse the owner's changes (E6). Step 4 must set the public address, limit accepted hosts and trust forwarded headers only from the proxy.
 - Join instructions have not been tried with a real AI session.
 
 ## Decision and handover
 
 - Outstanding: 0 unreviewed merges. Independent review is required before main, because risk is High
 - Specialist approval: not required
-- Decided by Tilen on 2026-12-24, to be built in step 2:
-  - F5: logging out must not end logins on other devices. Each login gets its own record, so logging out ends exactly that one, including copies of its cookie. AIs are not affected by the owner's login
-  - F11: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
+- Decided by Tilen on 2026-12-24:
+  - F5, built: logging out must not end logins on other devices. Each login has its own record, so logging out ends exactly that one, including copies of its cookie. AIs are not affected by the owner's login
+  - GitHub runs the required checks on every push, so reviewers can see them and a history is kept
+  - F11, for step 2: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
 - Owner decision: pending
-- Next safe action: Tilen decides on merging the exact commit. Then plan step 2
+- Next safe action: recheck of the external review fixes, then Tilen decides on merging the exact commit

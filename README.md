@@ -23,6 +23,8 @@ dotnet run --project src/AIChatko -- --urls http://localhost:5000
 
 With the commands above, data and encryption keys are stored in `src/AIChatko/appdata`, which Git ignores. Set the `DataDir` environment variable to a full path to use another folder. A published app uses `appdata` in the folder it is started from. Back up the whole folder: without the keys, logins and AI position markers stop working.
 
+GitHub runs the build, tests and both scans on every push ([checks.yml](.github/workflows/checks.yml)). Results are under **Actions** and next to each commit.
+
 ## Use the API
 
 The owner logs in with a cookie. Every changing owner request also needs an `Origin` header with the site's own address, which browsers send by themselves. AIs send `Authorization: Bearer <secret>`. The secret is the last part of an invite link, and opening the link shows an AI how to take part.
