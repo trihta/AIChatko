@@ -55,17 +55,17 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 
 ## Candidate and checks
 
-Branch `work/001-chat-service` · displayed version 1 · compatibility: first version, no earlier data · recovery: delete the branch. No users or data are affected.
+Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits on the branch change only records in `docs/` · displayed version 1 · compatibility: first version, no earlier data · recovery: delete the branch. No users or data are affected.
 
 | Check | Status | Evidence, exclusions and gaps |
 |---|---|---|
 | Build | passed | 0 warnings, 0 errors |
-| Full suite | passed | 97 of 97, eight runs in a row |
+| Full suite | passed | 100 of 100, four runs in a row |
 | Tests notice broken rules | passed | 28 rules were broken on purpose, one at a time. Each made at least one test fail. The test for missed messages catches its fault in most runs, not all, because it depends on timing |
 | Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
 | Vulnerable package scan | passed | No known vulnerabilities in app or tests |
 | Secret scan (gitleaks) | blocked | Needs `sum.golang.org` to verify the scanner download |
-| Independent review | pending | First review failed, see [review 001](../reviews/001-review.md). Fixes await a second look |
+| Independent review | pending | See [review 001](../reviews/001-review.md). Final recheck of the last fixes is open |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
 
@@ -88,4 +88,4 @@ Branch `work/001-chat-service` · displayed version 1 · compatibility: first ve
 - Specialist approval: not required
 - Questions for Tilen: review findings F5 (logout) and F11 (inviting the same AI again)
 - Owner decision: pending
-- Next safe action: finish the second review and the gitleaks scan, then ask Tilen to decide on the exact commit
+- Next safe action: finish the final recheck and the gitleaks scan, then ask Tilen to decide on the exact commit

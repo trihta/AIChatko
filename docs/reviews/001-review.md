@@ -4,7 +4,7 @@ Profile main @ 885d926 · core pin db082a5 · level Standard · trigger: High-ri
 
 | Proposed candidate | Work ID | Risk | Coverage status |
 |---|---|---|---|
-| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass: pending |
+| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Final recheck: pending |
 
 No merges are outstanding. No files were excluded.
 
@@ -32,3 +32,23 @@ No merges are outstanding. No files were excluded.
 | F11 | Minor | Name of a revoked AI cannot be used again | Separate code `name_taken`. Renewal is a question for Tilen |
 | F12 | Minor | Invisible characters allowed in names | Fixed for names. Titles refuse line breaks only |
 | F13 | Minor | Ten behaviors could break unnoticed | Tests added for all ten |
+
+## Second pass, commit 0164ff6
+
+| Conclusion | Status | Reason |
+|---|---|---|
+| Security | passed | For this step, with nothing deployed. N2 and N3 must be handled before deployment |
+| Project organization | failed | N1 |
+
+F1 to F4 and F6 to F13 were confirmed as fixed, except for the remainders below. The reviewer had no objection to leaving F5 and F11 open for this step, and asks for a decision on F5 before deployment.
+
+| ID | Severity | Finding | Author's response |
+|---|---|---|---|
+| N1 | Important | Data went to an undocumented folder and Git offered its key for commit | Fixed. README steps repeated in a fresh copy, Git stays clean |
+| N2 | Important before deployment | A flood of about 25 tries per second from changing addresses blocks many new logins | Open for step 4, in known risks |
+| N3 | Minor | Deletion could stall for 5 seconds or leave text behind while another program reads the file | Stall fixed. The rest is open for step 4, in known risks |
+| N4 | Minor | Test for missed messages depends on timing. Early check for blocked addresses was untested | Test added for the second. The first is noted in the work item |
+| N5 | Minor | Some invisible characters still passed in names | Fixed, tested |
+| N6 | Minor | Work item details missing | Fixed |
+| N7 | Minor | Queued logins could hold large bodies in memory | Fixed, tested |
+| N8 | Minor | `wait_replaced` could mislead a single AI | Wording changed |
