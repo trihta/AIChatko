@@ -20,7 +20,8 @@ public record OwnerMessagePage(IReadOnlyList<OwnerMessageView> Messages, bool Mo
 
 public record ChatSummary(long Id, string Title, ChatMode Mode, DateTimeOffset CreatedAt);
 
-public record ParticipantView(long Id, string Name, Product Product, DateTimeOffset ExpiresAt, bool Active, long Streak, bool Revoked);
+public record ParticipantView(long Id, string Name, Product Product, DateTimeOffset ExpiresAt, bool Active, long Streak, bool Revoked,
+    long EstimatedTokens = 0, UsageReport? Usage = null, DateTimeOffset? ReportedAt = null);
 
 public record ChatDetails(ChatSummary Chat, IReadOnlyList<ParticipantView> Participants, int PauseAfter, bool Inherited);
 

@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace AIChatko.Chat;
 
 /// <summary>All rules about who sees what and how much may be sent. Every interface goes through here.</summary>
-public sealed class ChatService(Database database, Settings settings, Markers markers, ChatSignal signal, TimeProvider clock)
+public sealed partial class ChatService(Database database, Settings settings, Markers markers, ChatSignal signal, TimeProvider clock)
 {
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(25);
     private const int OwnerBatch = 200;
@@ -61,7 +61,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         return new ChatDetails(chat, people.ConvertAll(person =>
         {
             var scope = new Caller(person.Id, chatId, person.Name, chat.Mode, person.Product);
-            return person with { Streak = Streak(db, scope) };
+            return WithUsage(db, person, scope) with { Streak = Streak(db, scope) };
         }), limit, inherited);
     }
 

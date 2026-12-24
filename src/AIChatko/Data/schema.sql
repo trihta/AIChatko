@@ -61,3 +61,9 @@ CREATE TABLE IF NOT EXISTS invite_generation (
     participant_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
     generation INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS usage_report (
+    participant_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
+    reported_at INTEGER NOT NULL,
+    payload TEXT NOT NULL
+);
