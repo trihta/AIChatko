@@ -213,4 +213,16 @@ public class VisibilityTests : IDisposable
         bed.Chats.SendAsAi(c with { ChatId = secret }, Msg("from Cene"));
         Assert.Equal(["from Bor"], bed.Chats.ReadAsOwner(secret, 0).Messages.Select(m => m.Text));
     }
+
+    [Fact]
+    public void Message_marked_for_the_owner_is_hidden_from_private_ais_even_if_it_gets_stored()
+    {
+        var chat = bed.Chats.CreateChat("P", ChatMode.Private);
+        var a = bed.Invite(chat, "Ana");
+        using (var db = bed.Db.Open())
+            AIChatko.Data.SqliteExtensions.Exec(db,
+                "INSERT INTO message(id, chat_id, to_owner, text, send_id, sent_at) VALUES($id, $chat, 1, 'note to self', 's', 1)",
+                ("$id", Guid.NewGuid().ToString()), ("$chat", chat));
+        Assert.Empty(Texts(a));
+    }
 }

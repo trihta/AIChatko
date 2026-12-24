@@ -4,9 +4,11 @@ Profile main @ 885d926 · core pin db082a5 · level Standard · trigger: High-ri
 
 | Proposed candidate | Work ID | Risk | Coverage status |
 |---|---|---|---|
-| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Recheck at 96dd2fe: both passed. External review at 8dbe85a: ten findings. Recheck of the fixes: pending |
+| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Recheck at 96dd2fe: both passed. External review at 8dbe85a: ten findings. Recheck at 198b189: security passed, organization failed. Last recheck: pending |
 
 No merges are outstanding. No files were excluded.
+
+Unreviewed merges into main: 0, unreviewed lines in main: 0. Trigger: a High-risk change, and more than 1,000 lines in one change. The app has not been handed to anyone.
 
 **Contributor:** Claude, the author session. **Reviewer:** a separate AI agent with a fresh context, started by the author session on 2026-12-24. It received the brief, plan and code, not the author's conclusions, and wrote none of the code. It uses the same AI provider as the author, so it may share blind spots.
 
@@ -73,7 +75,7 @@ The reviewer sees no need for another code review if only records in `docs/` cha
 
 ## External review, commit 8dbe85a
 
-[Findings](001-independent-findings.md) recorded by Tilen on 2026-12-24 from another AI. Numbers follow the order of that table. The author tried to reproduce each finding before changing code.
+[Findings](001-independent-findings.md) recorded by Tilen on 2026-12-24 from another AI, with the [transcript of that session](001-session-transcript.md). That AI wrote no code here. Its provider is not recorded. Numbers follow the order of that table. The author tried to reproduce each finding before changing code.
 
 | ID | Severity given | Reproduced | Response |
 |---|---|---|---|
@@ -87,3 +89,19 @@ The reviewer sees no need for another code review if only records in `docs/` cha
 | E8 | Medium | Partly | No change to the code. A page read just before a revocation can still arrive, as if it had been sent a moment earlier. A message written after the revocation is never delivered, and a new test proves it. Checking again would only shorten this moment, not remove it |
 | E9 | Low | Yes, by reading | Fixed. The test compares every row and column |
 | E10 | Low | Yes | Fixed. The test forces the exact moment and caught the fault in three of three runs |
+
+## Recheck, commit 198b189
+
+| Conclusion | Status | Reason |
+|---|---|---|
+| Security | passed | For step 1, with nothing deployed. E1 to E10 confirmed as described above. 60 combinations of sender, recipient and mode showed no further leak. Declining E8 is sound, and E6 may wait for step 4 but must block deployment |
+| Project organization | failed | P1 |
+
+| ID | Severity | Finding | Author's response |
+|---|---|---|---|
+| P1 | Important | An unreliable test made the required check fail at random | Fixed. Found at the same time through the failed GitHub run |
+| P2 | Minor | The second protection for E1 had no test | Test added |
+| P3 | Minor | A run that finds no tests passed | Fixed. Each area must contain tests |
+| P4 | Minor | Work item wording about later commits | Fixed |
+
+The reviewer also noted that `main` is not protected on GitHub, so a failed check does not stop a merge by itself.

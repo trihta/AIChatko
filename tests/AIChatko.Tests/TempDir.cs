@@ -6,7 +6,8 @@ public sealed class TempDir : IDisposable
     public string File(string name) => System.IO.Path.Combine(Path, name);
     public void Dispose()
     {
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(Path, true); } catch (IOException) { }
+        // Do not clear the SQLite connection pools here: that would close the databases of tests that are still running.
+        // On Windows the folder then stays until the system cleans its temporary files.
+        try { Directory.Delete(Path, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

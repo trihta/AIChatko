@@ -1,5 +1,6 @@
 # The checks that aeiv/profile.md requires for the backend, on every push. Results stay visible next to each commit.
 # Test steps are named: business area · what is tested (code folders). Other modules get their own workflow file.
+# An area without any test fails, so a renamed area cannot silently skip its tests.
 name: Backend · chat, AI access, owner login
 
 on:
@@ -34,19 +35,19 @@ jobs:
 
       - name: Chat · privacy, limits and delivery (Chat)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Chat" --logger "trx;LogFileName=chat.trx" --results-directory TestResults
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Chat" --logger "trx;LogFileName=chat.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: AI access · invites and AI interface (Chat, Api)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=AiAccess" --logger "trx;LogFileName=ai-access.trx" --results-directory TestResults
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=AiAccess" --logger "trx;LogFileName=ai-access.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: Owner · login, sessions and settings (Owner, Api)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=OwnerLogin" --logger "trx;LogFileName=owner.trx" --results-directory TestResults
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=OwnerLogin" --logger "trx;LogFileName=owner.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: Storage · database (Data)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Storage" --logger "trx;LogFileName=storage.trx" --results-directory TestResults
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Storage" --logger "trx;LogFileName=storage.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
       - name: Everything without an area above
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
