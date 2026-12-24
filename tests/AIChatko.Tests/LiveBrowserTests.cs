@@ -43,6 +43,103 @@ public class LiveBrowserTests
     }
 
     [Fact]
+    public Task Heartbeats_keep_idle_stream_open_without_refreshing_session() => Run(async (page, _, _, _) =>
+    {
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const real = window.fetch
+                window.reads = 0
+                window.fetch = (...args) => { window.reads++; return real(...args) }
+                window.opened = 0
+                window.EventSource = class extends EventTarget {
+                    static OPEN = 1
+                    readyState = 1
+                    constructor() {
+                        super()
+                        window.opened++
+                        window.stream = this
+                        queueMicrotask(() => this.onmessage?.())
+                    }
+                    close() { this.readyState = 2 }
+                }
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+        var reads = await page.EvaluateAsync<int>("() => window.reads");
+        for (int i = 0; i < 4; i++)
+        {
+            await page.Clock.FastForwardAsync(15000);
+            await page.EvaluateAsync("() => window.stream.dispatchEvent(new Event('heartbeat'))");
+        }
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.opened"));
+        Assert.Equal(reads, await page.EvaluateAsync<int>("() => window.reads"));
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+    });
+
+    [Fact]
+    public Task Stale_history_cannot_overwrite_another_chat() => Run(async (page, chats, ai, _) =>
+    {
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("initial"));
+        await page.GetByText("initial", new() { Exact = true }).WaitForAsync();
+        var other = chats.CreateChat("Other", ChatMode.Shared);
+        chats.SendAsOwner(other, TestBed.Msg("other only"));
+        await page.EvaluateAsync("""
+            () => {
+                const real = window.fetch
+                window.fetch = async (...args) => {
+                    const response = await real(...args)
+                    if (args[0].endsWith('/history')) {
+                        window.fetch = real
+                        await new Promise(resolve => window.resumeHistory = resolve)
+                    }
+                    return response
+                }
+            }
+            """);
+        await page.Locator("#list button").Filter(new() { HasText = "Other" }).ClickAsync();
+        await page.WaitForFunctionAsync("() => !!window.resumeHistory");
+        await page.Locator("#list button").Filter(new() { HasText = "Design" }).ClickAsync();
+        await page.EvaluateAsync("() => window.resumeHistory()");
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("current only"));
+        await Assertions.Expect(page.Locator("#messages")).ToContainTextAsync("current only");
+        await Assertions.Expect(page.Locator("#messages")).Not.ToContainTextAsync("other only");
+    });
+
+    [Fact]
+    public Task Visibility_interrupts_capped_backoff_without_replaying_writes() => Run(async (page, _, _, _) =>
+    {
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const real = window.fetch
+                window.attempts = 0
+                window.writes = 0
+                window.fetch = async (path, options) => {
+                    if (options.method !== 'GET') window.writes++
+                    if (path === '/api/owner/chats') window.attempts++
+                    if (!window.restored) throw new TypeError('offline')
+                    return real(path, options)
+                }
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        foreach (var seconds in new[] { 2, 4, 8, 16 })
+            await page.Clock.FastForwardAsync(seconds * 1000 + 5);
+        Assert.Equal(5, await page.EvaluateAsync<int>("() => window.attempts"));
+        await page.EvaluateAsync("""
+            () => {
+                window.restored = true
+                document.dispatchEvent(new Event('visibilitychange'))
+                document.dispatchEvent(new Event('visibilitychange'))
+            }
+            """);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.writes"));
+    });
+
+    [Fact]
     public Task Stalled_response_body_is_aborted() => Run(async (page, _, _, _) =>
     {
         await page.Clock.InstallAsync();
