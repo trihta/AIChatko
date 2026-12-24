@@ -77,3 +77,9 @@ Implementation 580df61afaf0032c2522a6602dc3a5319e23564d passed the Release build
 Use the exact final commit and Actions link in the external handover to avoid changing that commit. No scan exclusions requested. Local .NET and browser binaries were unavailable. CI used synthetic data. No provider sessions, production deployment, manual mutation campaign or recovery rehearsal. Recovery remains as above.
 
 Outstanding unreviewed main changes at the approved baseline are zero. Count every added and deleted line including records. High requires independent review before main. A fresh non-contributor should read the brief, approved plan and candidate first, replay review 002 cases including W1 and W2, inspect selector safety, user interaction during outages, large history, visibility and send replay. Record separate security, functional, organization and AEIV conclusions in docs/reviews/002-1-review.md with exact SHA and coverage. Tilen must approve the exact merge candidate separately. No merge, release or deployment authorized. E6, N2, R1, W8 and restore rehearsal remain in 004. Keep W3 and W7 as online gates until independent verification.
+
+## Test repairs after review · 2026-12-24
+
+[Review 002.1](../reviews/002-1-review.md) found no blocker at c679aa2. Tilen asked its reviewer, Claude (Opus 5.6), to repair W13 and W14 before the merge. Claude is now a contributor to 002.1 for that commit only. Changed: LiveBrowserTests.cs in 96a4ff6, 43 lines added and 7 deleted. No product code, CI or 003 change. Checks passed, [Run 51680283383](https://github.com/trihta/AIChatko/actions/runs/51680283383).
+
+Pending: recheck of 96a4ff6 by someone other than Claude, then Tilen's approval of the exact final commit. W15, W16 and W17 stay open and do not block. W18 was accepted by Tilen. Integrate 003 only after 002.1 is merged.

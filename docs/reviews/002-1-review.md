@@ -146,3 +146,20 @@ Screen readers, real phones, Safari and Firefox, an HTTPS proxy, real network lo
 - Before going online: E6, N2, W8 and W13. R1 and the recovery rehearsal remain in step 4.
 - Next: Tilen decides on W18, on fixing W13 and W14 before or after the merge, and on merging the exact commit. If code or tests change, the new commit needs its own checks and a recheck of the change.
 - Review tokens and cost: unknown.
+
+## Follow-up, 2026-12-24
+
+The sections above describe the first pass on `c679aa2` and stay as written.
+
+- **Tilen's decisions:** W18 is accepted. The repository stays public because a private one runs out of GitHub build resources. W13 and W14 are to be fixed before the merge. He confirmed that he approved the 002.1 plan.
+- **Merge:** he approved merging `ee2eb25`. The test fixes came after that, so the new commit needs its own approval.
+
+| ID | Status | Evidence at `96a4ff6148657bc56d6e3495c5269f613020b17e` |
+|---|---|---|
+| W13 | Repaired, recheck pending | Both tests now wait until all reads finish, check that the stream is still open after 20 seconds, then expect it closed after 31. Both fail when the watchdog is emptied |
+| W14 | Repaired, recheck pending | The test waits for each attempt before moving the clock. The exact count is still checked. It passed 15 of 15 times alone, against 2 of 15 before. It still fails when recovery on return is removed |
+| W18 | Closed | Accepted by Tilen. The profile still says "private". Only he may change it |
+
+- **Independence:** this reviewer wrote the two repairs in `tests/AIChatko.Tests/LiveBrowserTests.cs`, 43 lines added and 7 deleted, and cannot clear them. Someone else must recheck that commit. No product code changed, so the conclusions on the app stand.
+- **Checks:** 148 tests and both scans passed, [Run 51680283383](https://github.com/trihta/AIChatko/actions/runs/51680283383). The full suite also passed five of five times in the reviewer's workspace.
+- **Next:** independent recheck of `96a4ff6`, then Tilen approves the exact final commit. No merge or deployment has been made.
