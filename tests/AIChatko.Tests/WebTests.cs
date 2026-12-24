@@ -24,6 +24,19 @@ public class WebTests : IDisposable
         return (app.Ai(secret), invite.GetProperty("id").GetInt64(), secret);
     }
 
+    [Fact]
+    public async Task Changing_the_limit_preserves_streak_until_continue()
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        var a = await Invite(owner, path);
+        await a.Client.PostAsJsonAsync(Messages, Send("first")).Json();
+        await owner.PutAsJsonAsync(path + "/pause", new { pauseAfter = 1 }).Json();
+        await a.Client.PostAsJsonAsync(Messages, Send("blocked")).Json(HttpStatusCode.Conflict);
+        await owner.PostAsJsonAsync(path + "/continue", new { }).Json();
+        await a.Client.PostAsJsonAsync(Messages, Send("resumed")).Json();
+    }
+
     [Theory]
     [InlineData("shared")]
     [InlineData("private")]

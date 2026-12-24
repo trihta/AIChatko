@@ -11,7 +11,7 @@ namespace AIChatko.Tests;
 [Trait("Domain", "Web")]
 public class LiveBrowserTests
 {
-    private static async Task Run(Func<IPage, ChatService, Caller, InviteService, Task> test)
+    internal static async Task Run(Func<IPage, ChatService, Caller, InviteService, Task> test)
     {
         using var dir = new TempDir();
         await using var server = BrowserServer.Start(dir.Path);
@@ -24,6 +24,12 @@ public class LiveBrowserTests
         using var driver = await Playwright.CreateAsync();
         await using var browser = await driver.Chromium.LaunchAsync(new() { Channel = "chrome" });
         var page = await browser.NewPageAsync();
+        var unexpected = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.PageError += (_, _) => unexpected.Enqueue("page error");
+        page.Request += (_, request) =>
+        {
+            if (new Uri(request.Url).Authority != client.BaseAddress!.Authority) unexpected.Enqueue("external fetch");
+        };
         page.SetDefaultTimeout(10000);
         await page.GotoAsync(client.BaseAddress!.AbsoluteUri);
         await page.FillAsync("#username", "owner");
@@ -32,6 +38,7 @@ public class LiveBrowserTests
         await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
         await page.Locator("#participants button").WaitForAsync();
         await test(page, chats, ai, invites);
+        Assert.Empty(unexpected);
     }
 
     [Fact]
