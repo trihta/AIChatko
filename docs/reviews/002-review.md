@@ -2,7 +2,9 @@
 
 **Reviewed implementation commit** `b00650f5c45bff74f9ec2096676ca8654c998474` on `work/002-web-app`, against `main` @ `3b3141666faa82f558a804ebd7cea4ce7cdb0bc3`. The commit that adds this file changes only this file.
 
-**Result: not ready to merge.** W1 and W2 block. No finding exposes private-chat content or bypasses login. This record does not authorize a merge or delivery.
+**Current result: see [Recheck](#recheck-commit-0fb97a5) at the end. W1 and W2 are fixed and nothing blocks merging.** The sections before it describe the first pass and stay as written.
+
+**First pass: not ready to merge.** W1 and W2 block. No finding exposes private-chat content or bypasses login. This record does not authorize a merge or delivery.
 
 Profile blob `f7fa7d2385a47b4d92a364425f560e81653394a6` (as recorded in the work item) · core pin `db082a5`, blob `ccc24ebec609a9785b998becbe76a2ebbcf975f1` (matched with `git hash-object`) · level Standard · triggers: High-risk change before main, and a single change over 1,000 lines · prior covered baseline: work item 001, merged as `3b31416`
 
@@ -176,3 +178,53 @@ Screen readers, real phones, Safari and Firefox, an HTTPS proxy, real network lo
 - Open: W1 to W11. Delivery hold stays.
 - Next: fix W1 and W2 with tests, run all checks on the new commit, and recheck the repair. Tilen then decides on W5 and on merging the exact commit.
 - Review tokens and cost: unknown.
+
+## Recheck, commit 0fb97a5
+
+**Reviewed commit** `0fb97a560ccce17aee76aa5160063bbcd751901f`, 2026-12-24, by the same reviewer. Scope: every change since the first pass, 261 lines added and 53 deleted apart from this record. Conclusions are for the whole branch, 1,755 added and 39 deleted including this record's first version. This record and the project rules were not changed by the repair.
+
+| Conclusion | Status | Reason |
+|---|---|---|
+| Security | passed | Local use with synthetic data only. Not a clearance for going online |
+| Functional correctness | passed | W1 and W2 fixed. W12 is new and does not block |
+| Project organization | passed | Repairs recorded, including failed attempts. W4 and W9 stay open |
+| AEIV compliance | passed | Failing tests came before both repairs. The owner's merge decision remains |
+| Overall merge readiness | passed | No blocking finding. This does not authorize a merge |
+
+| ID | Status | Evidence at 0fb97a5 |
+|---|---|---|
+| W1 | Fixed | Focus stayed on **Revoke…** and on a chat button after an AI message, and returned to **Revoke…** after canceling the dialog. Recipient options stayed in place. Drawers take focus on opening. The new test covers its return with Escape |
+| W2 | Fixed | Same outage with the server stopped: 6 chat requests in 90 seconds, against 370 before. **Live** returned after the restart |
+| W5 | Closed | Accepted by Tilen. Comment and work item now match the behavior |
+| W4 | Open | Still port 5000. It also broke the author's first repair run. The browser tests now run one after another, but still fail while the app is running. Four tests now depend on this port |
+| W10 | Partly fixed | The phone menu has a **Close** button. The pause notice and the new messages button are unchanged |
+| W11 | Open | Confirmation of the plan approval |
+| W3, W6, W7, W8, W9 | Open | Not part of this repair |
+
+### W12 · After an outage the page can stay blank for up to 30 seconds
+
+- **Severity:** Low. Does not block merging.
+- **Where:** `src/AIChatko/wwwroot/chat.js:197-207`
+- **Impact:** while a retry is waiting, nothing the owner does triggers an earlier one. Another chat opens empty although the server is back. For the same reason, a second tab clears about 2 seconds after logout instead of at once.
+- **Evidence:** after a 34-second outage the server answered again, and the chat chosen then appeared after 23.5 seconds. A second tab cleared 2.4 seconds after logout.
+- **Correction:** connect at once when the owner selects a chat, sends a message or returns to the page.
+
+### Recipient safety
+
+The recipient list now stays unchanged while it has focus. This was checked for showing one recipient and sending to another. In 15 of 15 cases where the open chat was deleted elsewhere while the list had focus, the recipient shown and the recipient sent matched. Changing chats and revoking the chosen AI were also correct. An inactive recipient never became "Everyone". Chrome only.
+
+### Checks
+
+| Check | Status | Evidence |
+|---|---|---|
+| Build, 124 tests, scans | passed | [Run 51648739626](https://github.com/trihta/AIChatko/actions/runs/51648739626) on the exact commit |
+| Full suite repeated by the reviewer | passed | Three of three with port 5000 free |
+| W1 test failed before the fix | passed | [Run 51647867039](https://github.com/trihta/AIChatko/actions/runs/51647867039), lost focus and drawer focus. The earlier [run 51647650165](https://github.com/trihta/AIChatko/actions/runs/51647650165) failed only because of W4 |
+| W2 test failed before the fix | passed | [Run 51648431254](https://github.com/trihta/AIChatko/actions/runs/51648431254), requests at 0, 2, 3, 4 and 5 seconds. The earlier [run 51648223901](https://github.com/trihta/AIChatko/actions/runs/51648223901) did not compile |
+
+### Decision and next action
+
+- Repairs cleared for main: W1 and W2, once Tilen approves the exact commit. The delivery hold stays.
+- If only records in `docs/` change after 0fb97a5, no further code review is needed, but the GitHub run of the exact commit must pass.
+- Before going online: E6, N2, W3 and W7. Check W8 with the proxy.
+- Next: Tilen confirms the plan approval and decides on merging the exact commit.
