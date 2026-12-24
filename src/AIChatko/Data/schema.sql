@@ -51,3 +51,19 @@ CREATE TABLE IF NOT EXISTS setting (
     key TEXT PRIMARY KEY,
     value INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS chat_pause (
+    chat_id INTEGER PRIMARY KEY REFERENCES chat(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 500)
+);
+
+CREATE TABLE IF NOT EXISTS invite_generation (
+    participant_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
+    generation INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usage_report (
+    participant_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
+    reported_at INTEGER NOT NULL,
+    payload TEXT NOT NULL
+);

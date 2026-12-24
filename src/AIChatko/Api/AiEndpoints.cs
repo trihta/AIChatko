@@ -44,6 +44,24 @@ public static class AiEndpoints
             }
         });
 
+        ai.MapPost("/usage", async (HttpContext context, InviteService invites, ChatService chats) =>
+        {
+            var caller = Authenticate(context, invites);
+            if (!context.Request.HasJsonContentType()) return Results.StatusCode(415);
+            var buffer = new byte[4097];
+            var count = await context.Request.Body.ReadAtLeastAsync(buffer, buffer.Length,
+                throwOnEndOfStream: false, cancellationToken: context.RequestAborted);
+            if (count == buffer.Length) throw new ChatException("request_too_large");
+            try
+            {
+                var report = System.Text.Json.JsonSerializer.Deserialize<UsageReport>(
+                    buffer.AsSpan(0, count), System.Text.Json.JsonSerializerOptions.Web);
+                chats.Report(caller, report ?? throw new ChatException("usage_invalid"));
+                return Results.Ok();
+            }
+            catch (System.Text.Json.JsonException) { throw new ChatException("usage_invalid"); }
+        });
+
         ai.MapPost("/messages", (HttpContext context, SendRequest message, InviteService invites, ChatService chats) =>
             chats.SendAsAi(Authenticate(context, invites), message.ToMessage()));
     }

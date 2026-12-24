@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace AIChatko.Chat;
 
 /// <summary>All rules about who sees what and how much may be sent. Every interface goes through here.</summary>
-public sealed class ChatService(Database database, Settings settings, Markers markers, ChatSignal signal, TimeProvider clock)
+public sealed partial class ChatService(Database database, Settings settings, Markers markers, ChatSignal signal, TimeProvider clock)
 {
     public static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(25);
     private const int OwnerBatch = 200;
@@ -30,14 +30,19 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
 
     // ---- Chats ----
 
-    public long CreateChat(string title, ChatMode mode)
+    public long CreateChat(string title, ChatMode mode, int? pauseAfter = null)
     {
+        if (pauseAfter is < 1 or > 500) throw new ChatException("setting_invalid");
         title = title.Trim();
         if (title.Length is 0 or > 100 || Labels.HasLineBreak(title)) throw new ChatException("title_invalid");
         using var db = database.Open();
+        using var transaction = db.BeginTransaction();
         db.Exec("INSERT INTO chat(title, mode, created_at) VALUES($title, $mode, $now)",
             ("$title", title), ("$mode", (int)mode), ("$now", Now()));
-        return db.Scalar("SELECT last_insert_rowid()");
+        var id = db.Scalar("SELECT last_insert_rowid()");
+        if (pauseAfter is not null) db.Exec("INSERT INTO chat_pause VALUES($id,$n)", ("$id", id), ("$n", pauseAfter));
+        transaction.Commit();
+        return id;
     }
 
     public IReadOnlyList<ChatSummary> ListChats()
@@ -49,14 +54,40 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     public ChatDetails GetChat(long chatId)
     {
         using var db = database.Open();
+        using var snapshot = db.BeginTransaction(deferred: true);
         var chat = db.Query("SELECT id, title, mode, created_at FROM chat WHERE id = $chat", ReadChat, ("$chat", chatId))
             .SingleOrDefault() ?? throw new ChatException("not_found");
         var now = Now();
-        return new ChatDetails(chat, db.Query(
+        var people = db.Query(
             "SELECT id, name, product, expires_at, revoked_at FROM participant WHERE chat_id = $chat ORDER BY id",
             r => new ParticipantView(r.GetInt64(0), r.GetString(1), (Product)r.GetInt32(2), Time(r.GetInt64(3)),
-                r.IsDBNull(4) && r.GetInt64(3) > now),
-            ("$chat", chatId)));
+                r.IsDBNull(4) && r.GetInt64(3) > now, 0, !r.IsDBNull(4)), ("$chat", chatId));
+        var (limit, inherited) = Pause(db, chatId);
+        return new ChatDetails(chat, people.ConvertAll(person =>
+        {
+            var scope = new Caller(person.Id, chatId, person.Name, chat.Mode, person.Product);
+            return WithUsage(db, person, scope) with { Streak = Streak(db, scope) };
+        }), limit, inherited);
+    }
+
+    public void SetPause(long chatId, int? amount)
+    {
+        if (amount is < 1 or > 500) throw new ChatException("setting_invalid");
+        using var db = database.Open();
+        using var transaction = db.BeginTransaction();
+        if (db.Scalar("SELECT count(*) FROM chat WHERE id=$id", ("$id", chatId)) == 0) throw new ChatException("not_found");
+        if (amount is null) db.Exec("DELETE FROM chat_pause WHERE chat_id=$id", ("$id", chatId));
+        else db.Exec("INSERT INTO chat_pause VALUES($id,$n) ON CONFLICT(chat_id) DO UPDATE SET amount=$n",
+            ("$id", chatId), ("$n", amount));
+        transaction.Commit();
+    }
+
+    private static (int Limit, bool Inherited) Pause(SqliteConnection db, long chatId)
+    {
+        var amount = db.Scalar("SELECT amount FROM chat_pause WHERE chat_id=$id", ("$id", chatId));
+        if (amount > 0) return ((int)amount, false);
+        var fallback = db.Scalar("SELECT value FROM setting WHERE key='PauseAfter'");
+        return (fallback > 0 ? (int)fallback : Settings.Defaults.PauseAfter, true);
     }
 
     /// <summary>The names an AI may know: everyone in a shared chat, only itself in a private one.</summary>
@@ -135,7 +166,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
             if (Repeat(db, caller.ChatId, caller.ParticipantId, message, recipient) is { } first) return first.View;
             RequireSize(message, limits);
             if (recipient is { Active: false }) throw new ChatException("recipient_unknown");
-            RequireNotPaused(db, caller, limits);
+            if (Streak(db, caller) >= Pause(db, caller.ChatId).Limit) throw new ChatException("paused");
             RequireRate(db, caller, limits);
             row = Insert(db, caller.ChatId, caller.ParticipantId, message, recipient);
             transaction.Commit();
@@ -182,7 +213,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         return first.Row.View.Text == message.Text && sameRecipient ? first.Row : throw new ChatException("send_id_reused");
     }
 
-    private static void RequireNotPaused(SqliteConnection db, Caller caller, Limits limits)
+    private static long Streak(SqliteConnection db, Caller caller)
     {
         var count = db.Scalar("""
             SELECT count(*) FROM message
@@ -192,7 +223,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
                          WHERE chat_id = $chat AND sender_id IS NULL
                            AND ($private = 0 OR recipient_id IS NULL OR recipient_id = $me))
             """, Scope(caller));
-        if (count >= limits.PauseAfter) throw new ChatException("paused");
+        return count;
     }
 
     private void RequireRate(SqliteConnection db, Caller caller, Limits limits)
@@ -239,7 +270,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         var start = clock.GetTimestamp();
         var limit = wait < MaxWait ? wait : MaxWait;
 
-        using var waiter = signal.Subscribe(caller.ChatId, caller.ParticipantId);
+        using var waiter = signal.Subscribe(caller.ChatId, caller.ParticipantId, caller.Generation);
         while (true)
         {
             var changed = waiter.Changed; // before reading, so a message arriving in between is noticed
@@ -282,17 +313,18 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     // ---- Shared helpers ----
 
     /// <summary>
-    /// An invite can end between the first check and now, for example during a wait. Only the AI's ID is taken from
+    /// An invite can end between the first check and now, for example during a wait. Only the AI's ID and credential generation are taken from
     /// the caller: chat, mode and product are loaded again, so a wrong caller record cannot open another chat.
     /// </summary>
     private (Caller Caller, DateTimeOffset ExpiresAt) RequireActive(SqliteConnection db, Caller caller) =>
         db.Query("""
-            SELECT p.id, p.chat_id, p.name, c.mode, p.product, p.expires_at
+            SELECT p.id, p.chat_id, p.name, c.mode, p.product, ifnull(g.generation, 0), p.expires_at
             FROM participant p JOIN chat c ON c.id = p.chat_id
-            WHERE p.id = $me AND p.revoked_at IS NULL AND p.expires_at > $now
+            LEFT JOIN invite_generation g ON g.participant_id = p.id
+            WHERE p.id = $me AND ifnull(g.generation, 0) = $generation AND p.revoked_at IS NULL AND p.expires_at > $now
             """,
-            r => ((Caller, DateTimeOffset)?)(InviteService.ReadCaller(r), Time(r.GetInt64(5))),
-            ("$me", caller.ParticipantId), ("$now", Now())).SingleOrDefault() ?? throw new ChatException("invite_invalid");
+            r => ((Caller, DateTimeOffset)?)(InviteService.ReadCaller(r), Time(r.GetInt64(6))),
+            ("$me", caller.ParticipantId), ("$generation", caller.Generation), ("$now", Now())).SingleOrDefault() ?? throw new ChatException("invite_invalid");
 
     private static (string, object?)[] Scope(Caller caller) =>
         [("$chat", caller.ChatId), ("$me", caller.ParticipantId), ("$private", caller.Mode == ChatMode.Private ? 1 : 0)];

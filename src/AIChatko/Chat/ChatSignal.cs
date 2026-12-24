@@ -6,29 +6,48 @@ public sealed class ChatSignal
     private readonly Lock gate = new();
     private readonly Dictionary<long, Waiter> waiters = [];
 
-    public int Waiting { get { lock (gate) return waiters.Count; } }
+    private TaskCompletionSource owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task OwnerChanged { get { lock (gate) return owner.Task; } }
 
-    /// <summary>Starts waiting and ends any older wait by the same AI.</summary>
-    public Waiter Subscribe(long chatId, long participantId)
+    public void NotifyOwner()
     {
         lock (gate)
         {
-            if (waiters.TryGetValue(participantId, out var older)) older.Wake(superseded: true);
-            return waiters[participantId] = new Waiter(this, chatId, participantId);
+            owner.TrySetResult();
+            owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    public int Waiting { get { lock (gate) return waiters.Count; } }
+
+    /// <summary>Starts waiting and ends any older wait by the same AI.</summary>
+    public Waiter Subscribe(long chatId, long participantId, long generation)
+    {
+        lock (gate)
+        {
+            if (waiters.TryGetValue(participantId, out var older))
+            {
+                // A request authenticated before rotation may arrive here after its successor.
+                if (older.Generation > generation) throw new ChatException("invite_invalid");
+                older.Wake(superseded: true);
+            }
+            return waiters[participantId] = new Waiter(this, chatId, participantId, generation);
         }
     }
 
     public void Notify(long chatId)
     {
+        NotifyOwner();
         lock (gate)
             foreach (var waiter in waiters.Values)
                 if (waiter.ChatId == chatId) waiter.Wake(superseded: false);
     }
 
-    public sealed class Waiter(ChatSignal signal, long chatId, long participantId) : IDisposable
+    public sealed class Waiter(ChatSignal signal, long chatId, long participantId, long generation) : IDisposable
     {
         private TaskCompletionSource changed = NewSource();
 
+        internal long Generation => generation;
         internal long ChatId => chatId;
         public bool Superseded { get; private set; }
 

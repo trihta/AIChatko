@@ -45,13 +45,39 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
     {
         using var db = database.Open();
         return db.Query("""
-            SELECT p.id, p.chat_id, p.name, c.mode, p.product
+            SELECT p.id, p.chat_id, p.name, c.mode, p.product, ifnull(g.generation, 0)
             FROM participant p JOIN chat c ON c.id = p.chat_id
+            LEFT JOIN invite_generation g ON g.participant_id = p.id
             WHERE p.secret_hash = $hash AND p.revoked_at IS NULL AND p.expires_at > $now
             """,
             ReadCaller,
             ("$hash", Hash(secret)), ("$now", clock.GetUtcNow().ToUnixTimeMilliseconds()))
             .SingleOrDefault() ?? throw new ChatException("invite_invalid");
+    }
+
+    public (string Secret, DateTimeOffset ExpiresAt) Renew(long id, int? days)
+    {
+        var duration = days ?? settings.Get().InviteDays;
+        if (duration is < 1 or > 90) throw new ChatException("setting_invalid");
+        var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        using var db = database.Open();
+        using var transaction = db.BeginTransaction();
+        var now = clock.GetUtcNow();
+        var expires = now.AddDays(duration);
+        var chat = db.Scalar("SELECT chat_id FROM participant WHERE id=$id", ("$id", id));
+        if (chat == 0) throw new ChatException("not_found");
+        if (db.Exec("""
+            UPDATE participant SET secret_hash=$hash, expires_at=$expires, revoked_at=NULL
+            WHERE id=$id AND (revoked_at IS NOT NULL OR expires_at <= $now)
+            """, ("$hash", Hash(secret)), ("$expires", expires.ToUnixTimeMilliseconds()),
+            ("$id", id), ("$now", now.ToUnixTimeMilliseconds())) == 0) throw new ChatException("invite_active");
+        db.Exec("""
+            INSERT INTO invite_generation VALUES($id,1)
+            ON CONFLICT(participant_id) DO UPDATE SET generation=generation+1
+            """, ("$id", id));
+        transaction.Commit();
+        signal.Notify(chat);
+        return (secret, expires);
     }
 
     public void Revoke(long participantId)
@@ -65,7 +91,7 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
     }
 
     internal static Caller ReadCaller(SqliteDataReader r) =>
-        new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), (ChatMode)r.GetInt32(3), (Product)r.GetInt32(4));
+        new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), (ChatMode)r.GetInt32(3), (Product)r.GetInt32(4), r.GetInt64(5));
 
     internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

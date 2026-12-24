@@ -49,9 +49,20 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Storage" --logger "trx;LogFileName=storage.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
+      - name: Web · JavaScript syntax
+        if: ${{ !cancelled() }}
+        run: |
+          for file in src/AIChatko/wwwroot/*.js; do
+            node --input-type=module --check < "$file"
+          done
+
+      - name: Web · owner UI, events, limits and usage (Chrome)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain=Web" --logger "trx;LogFileName=web.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
+
       - name: Everything without an area above
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain!=Chat&Domain!=AiAccess&Domain!=OwnerLogin&Domain!=Storage" --logger "trx;LogFileName=other.trx" --results-directory TestResults
+        run: dotnet test AIChatko.slnx -c Release --no-build --filter "Domain!=Chat&Domain!=AiAccess&Domain!=OwnerLogin&Domain!=Storage&Domain!=Web" --logger "trx;LogFileName=other.trx" --results-directory TestResults
 
       - name: Keep test results
         if: always()

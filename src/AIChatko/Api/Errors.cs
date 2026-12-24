@@ -11,6 +11,8 @@ public static class Errors
 
     public static void UseErrorCodes(this WebApplication app) => app.Use(async (context, next) =>
     {
+        context.Response.Headers["Content-Security-Policy"] =
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Robots-Tag"] = "noindex";
@@ -65,7 +67,7 @@ public static class Errors
         "invite_invalid" or "login_invalid" => StatusCodes.Status401Unauthorized,
         "origin_invalid" => StatusCodes.Status403Forbidden,
         "not_found" => StatusCodes.Status404NotFound,
-        "paused" or "send_id_reused" or "name_taken" or "password_changed" or "wait_replaced" => StatusCodes.Status409Conflict,
+        "invite_active" or "paused" or "send_id_reused" or "name_taken" or "password_changed" or "wait_replaced" => StatusCodes.Status409Conflict,
         "message_too_large" or "request_too_large" => StatusCodes.Status413PayloadTooLarge,
         "rate_limited" or "login_slowed" or "login_busy" => StatusCodes.Status429TooManyRequests,
         "shutting_down" => StatusCodes.Status503ServiceUnavailable,

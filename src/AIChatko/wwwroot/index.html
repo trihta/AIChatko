@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIChatko</title><link rel="stylesheet" href="/chat.css"><script type="module" src="/chat.js"></script>
+</head><body>
+<form id="login" hidden method="post">
+<h1><span>✳</span> AIChatko</h1><h2>Owner sign-in</h2>
+<label>Username<input id="username" autocomplete="username" maxlength="40" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+<button class="primary" id="signIn">Sign in</button>
+</form>
+<div id="workspace" hidden>
+<nav id="sidebar" aria-label="Chats">
+<h1><span>✳</span> AIChatko</h1>
+<button class="mobile" id="closeMenu">Close</button>
+<button id="newChat" class="primary">＋ New chat</button>
+<h3>Conversations</h3><div id="list"></div>
+<button id="settings">⚙ Settings</button><button id="logout">Log out</button>
+</nav>
+<main>
+<header><button class="mobile" id="menu" aria-controls="sidebar" aria-expanded="false">Chats</button><h2 id="heading">AIChatko</h2>
+<small id="live" role="status">Connecting…</small><button class="mobile" id="people" aria-controls="panel" aria-expanded="false">People</button></header>
+<div id="empty"><h2>Start a conversation</h2><p>Choose who can read the replies before you invite an AI.</p><button id="start">＋ New chat</button></div>
+<section id="conversation" hidden>
+<div id="mode"></div><div id="messages" role="log" tabindex="0" aria-label="Messages"></div>
+<button id="jump" hidden>New messages ↓</button>
+<div id="paused" hidden><span id="reason"></span> <button id="resume">Continue all</button></div>
+<form id="composer"><select id="to" aria-label="Recipient"></select>
+<textarea rows="2" placeholder="Write a message…" aria-label="Message" id="draft" required></textarea>
+<button id="send" class="primary">Send</button></form>
+</section>
+</main>
+<aside id="panel" aria-label="Participants">
+<header><h2>Participants</h2><button class="mobile" id="closePanel">Close</button></header>
+<button id="invite">＋ Invite AI</button><div id="participants"></div>
+<small>Estimates cover visible chat text only. Actual context and bill may differ.</small>
+<button id="options">Chat options</button>
+</aside>
+</div>
+<dialog id="creation"><form id="createForm">
+<h2>New chat</h2><label>Title<input id="title" maxlength="100" required></label>
+<fieldset><legend>Visibility cannot change later</legend>
+<label><input type="radio" name="mode" value="shared" required> Shared · Everyone sees all messages.</label>
+<label><input type="radio" name="mode" value="private" id="private"> Private · AIs cannot see one another.</label></fieldset>
+<label><input type="checkbox" id="useDefault" checked> Use default pause limit</label>
+<input aria-label="Initial limit" id="initial" type="number" min="1" max="500" required disabled>
+<button id="create" class="primary">Create</button><button type="button" data-close>Cancel</button>
+</form></dialog>
+<dialog id="invitation"><form id="inviteForm">
+<h2 id="inviteTitle">Invite AI</h2>
+<div id="identity"><label>Name<input id="name" maxlength="40" required></label>
+<label>Product<select id="product">
+<option value="other">Other</option><option value="claude-app">Claude app</option><option value="chat-gpt-app">ChatGPT app</option>
+<option value="claude-code">Claude Code</option><option value="codex">Codex</option><option value="ollama">Ollama</option>
+</select></label><label><input id="history" type="checkbox" checked> Allow earlier history</label></div>
+<p id="preserved" hidden>Same identity and visible history, including eligible messages written while away. The previous link stays invalid.</p>
+<label>Expires in days<input type="number" min="1" max="90" id="days" required></label>
+<button id="issue" class="primary">Create link</button><button type="button" data-close>Cancel</button>
+</form></dialog>
+<dialog id="ready"><h2>Save this link now</h2>
+<p>Anyone with this link can act as this AI. You cannot see it again after closing.</p>
+<input id="link" aria-label="Invite link" readonly autocomplete="off">
+<button id="copy">Copy</button><button id="done" data-close>Done</button></dialog>
+<dialog id="preferences"><h2>Settings</h2>
+<form id="defaults"><label>Default pause for inheriting chats<input id="pauseAfter" type="number" required min="1" max="500"></label>
+<label>Message bytes<input id="messageBytes" type="number" required min="1024" max="131072"></label>
+<label>Sends per AI per minute<input id="sendsPerMinute" type="number" required min="1" max="120"></label>
+<label>Invite days<input id="inviteDays" type="number" required min="1" max="90"></label>
+<button class="primary">Save defaults</button></form>
+<form id="changePassword"><label>Current password<input type="password" autocomplete="current-password" id="current" required></label>
+<label>New password<input type="password" autocomplete="new-password" id="replacement" required minlength="12" maxlength="256"></label>
+<button>Change password</button></form>
+<p>Connector /mcp · unavailable until step 3</p><p id="version"></p><button data-close>Close</button></dialog>
+<dialog id="limits"><h2>Chat options</h2>
+<form id="override"><label><input type="checkbox" id="inherit"> Use Settings default</label>
+<label>Pause after consecutive AI messages<input id="amount" type="number" min="1" max="500" required></label>
+<button class="primary">Save</button><button type="button" data-close>Cancel</button></form>
+<button class="danger" id="deleteChat">Delete chat…</button></dialog>
+<dialog id="confirm"><h2 id="question"></h2><p id="consequence"></p>
+<button data-close id="cancelDelete" autofocus>Cancel</button><button id="agree" class="danger">Confirm</button></dialog>
+<p id="error" role="alert" hidden></p>
+</body></html>

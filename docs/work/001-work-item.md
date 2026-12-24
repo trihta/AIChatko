@@ -98,16 +98,17 @@ Checks ran on commit `a515cf4`. Later commits on the branch change only records,
 
 ## Decision and handover
 
-- Outstanding: 0 unreviewed merges. Independent review is required before main, because risk is High
+- Outstanding: 0 unreviewed merges and 0 unreviewed lines. [Independent review](../reviews/001-review.md) completed for step 1
 - Specialist approval: not required
 - Decided by Tilen on 2026-12-24:
   - F5, built: logging out must not end logins on other devices. Each login has its own record, so logging out ends exactly that one, including copies of its cookie. AIs are not affected by the owner's login
   - GitHub runs the required checks on every push, so reviewers can see them and a history is kept
   - F11, for step 2: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
-- Owner decision: pending
-- Open for the owner decision: rule 13 asks for rehearsed recovery before High changes to stored data. The author proposes to rehearse it in step 4, before any real data exists. Tilen accepts or rejects this together with the merge
-- Blocks deployment: E6 (HTTPS proxy), N2 (login flood). Also for step 4: R1
-- Next safe action: Tilen decides on merging the exact commit after its GitHub run has passed. Then plan step 2
+- Tilen approved merging exactly [75bdf144fd1314190c43ec8d264fb94aabe1d672](https://github.com/trihta/AIChatko/commit/75bdf144fd1314190c43ec8d264fb94aabe1d672) on 2026-12-24 at 15:20 Europe/Ljubljana. [GitHub run 51603211915](https://github.com/trihta/AIChatko/actions/runs/51603211915). Merged into main as [3b31416](https://github.com/trihta/AIChatko/commit/3b3141666faa82f558a804ebd7cea4ce7cdb0bc3).
+- Q1 resolved in that merge decision. Tilen accepted recovery rehearsal in step 4 before any real data exists (rule 13).
+- E6 (HTTPS proxy) and N2 (login flood) block going online. R1 (deleted text) also remains for step 4.
+- Next safe action is to plan step 2, including F11, with synthetic data only.
+
 
 ## Comparison with the AEIV rules
 
@@ -122,6 +123,6 @@ Made on 2026-12-24 at Tilen's request, against core pin db082a5.
 | 9 Identity | Not yet due | No build has been handed over |
 | 10 Test | Corrected | Results had no links until the checks ran on GitHub |
 | 12 Review | Corrected | Line counts and contributors were missing in the review record |
-| 13 Decide | Yes | Nothing was merged. Open question G8 in the [AEIV note](../aeiv-feedback.md) |
+| 13 Decide | Yes | Approval and merge recorded above. See G8 in the [AEIV note](../aeiv-feedback.md) |
 | 14 Recover | Not yet due | No users or data. Backup and a rehearsed restore belong to step 4 |
 | 15 Handover | Corrected | This record was out of date at the first review |
