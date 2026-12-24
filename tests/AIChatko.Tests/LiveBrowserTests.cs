@@ -150,7 +150,7 @@ internal static class BrowserServer
     internal static WebApplicationFactory<Program> Start(string path)
     {
         var server = new WebApplicationFactory<Program>().WithWebHostBuilder(
-            builder => builder.UseSetting("DataDir", path));
+            builder => builder.UseSetting("DataDir", path).UseUrls("http://127.0.0.1:0"));
         server.UseKestrel(0);
         return server;
     }
