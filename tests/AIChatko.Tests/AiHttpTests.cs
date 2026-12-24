@@ -83,16 +83,15 @@ public class AiHttpTests : IDisposable
     {
         var owner = await app.LoggedIn();
         var chat = await Chat(owner, "shared");
-        const string fingerprint = "SELECT total(revoked_at) + total(expires_at) + total(history_after_seq) + count(*) FROM participant";
         var texts = new List<string>();
         foreach (var product in new[] { "claude-app", "chat-gpt-app", "claude-code", "codex", "ollama", "other" })
         {
             var invite = await Invite(owner, chat, $"AI {product}", product);
-            var before = app.Rows(fingerprint);
+            var before = app.Snapshot();
             var response = await app.Anonymous(null).GetAsync(invite.Link);
             var text = await response.Content.ReadAsStringAsync();
             await app.Anonymous(null).GetAsync(invite.Link);
-            Assert.Equal(before, app.Rows(fingerprint));
+            Assert.Equal(before, app.Snapshot());
             Assert.Equal("text/plain", response.Content.Headers.ContentType!.MediaType);
             Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
             Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));

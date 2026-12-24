@@ -67,6 +67,15 @@ public sealed class TestApp : WebApplicationFactory<Program>
         return db.Scalar(sql);
     }
 
+    /// <summary>Every row and column of every table, to prove that something changed nothing.</summary>
+    public string Snapshot()
+    {
+        using var db = Services.GetRequiredService<Database>().Open();
+        var tables = db.Query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", r => r.GetString(0));
+        return string.Join("\n", tables.SelectMany(table => db.Query($"SELECT * FROM {table} ORDER BY 1", r => table + ": " + string.Join("|",
+            Enumerable.Range(0, r.FieldCount).Select(i => r.IsDBNull(i) ? "null" : r.GetValue(i) is byte[] b ? Convert.ToHexString(b) : r.GetValue(i))))));
+    }
+
     protected override void Dispose(bool disposing) { base.Dispose(disposing); Dir.Dispose(); }
 
     private sealed class FakeAddress : IStartupFilter

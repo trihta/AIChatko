@@ -143,4 +143,25 @@ public class OwnerHttpTests : IDisposable
             await client.PostAsJsonAsync("/api/owner/password", new { current = "wrong", @new = "a-new-password" }).Json(HttpStatusCode.Unauthorized);
         await client.PostAsJsonAsync("/api/owner/password", new { current = TestApp.Password, @new = "a-new-password" }).Json(HttpStatusCode.TooManyRequests);
     }
+
+    [Fact]
+    public async Task Copied_cookie_ends_with_logout_and_other_logins_stay()
+    {
+        async Task<string> NewCookie()
+        {
+            var response = await app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(TestApp.Password));
+            return Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
+        }
+        HttpClient With(string cookie)
+        {
+            var client = app.CreateClient(new() { BaseAddress = new Uri(TestApp.Origin), HandleCookies = false });
+            client.DefaultRequestHeaders.Add("Origin", TestApp.Origin);
+            client.DefaultRequestHeaders.Add("Cookie", cookie);
+            return client;
+        }
+        string phone = await NewCookie(), computer = await NewCookie();
+        await With(phone).PostAsync("/api/owner/logout", null).Json();
+        await With(phone).GetAsync("/api/owner/chats").Json(HttpStatusCode.Unauthorized);
+        await With(computer).GetAsync("/api/owner/chats").Json();
+    }
 }

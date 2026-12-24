@@ -183,4 +183,33 @@ public class VisibilityTests : IDisposable
             Assert.DoesNotContain("forget-me", System.Text.Encoding.Latin1.GetString(copy.ToArray()));
         }
     }
+
+    [Theory]
+    [InlineData(ChatMode.Private)]
+    [InlineData(ChatMode.Shared)]
+    public void Owner_cannot_address_a_message_to_the_owner(ChatMode mode)
+    {
+        var chat = bed.Chats.CreateChat("P", mode);
+        Caller a = bed.Invite(chat, "Ana"), b = bed.Invite(chat, "Bor");
+        Assert.Equal("recipient_unknown", Code(() => bed.Chats.SendAsOwner(chat, Msg("note to self", "owner"))));
+        Assert.Empty(Texts(a));
+        Assert.Empty(Texts(b));
+    }
+
+    [Fact]
+    public void Chat_and_mode_come_from_the_database_not_from_the_caller()
+    {
+        long secret = bed.Chats.CreateChat("Secret", ChatMode.Private), other = bed.Chats.CreateChat("Other", ChatMode.Shared);
+        Caller a = bed.Invite(secret, "Ana"), b = bed.Invite(secret, "Bor"), c = bed.Invite(other, "Cene");
+        bed.Chats.SendAsAi(b, Msg("from Bor"));
+        foreach (var forged in new[] { a with { Mode = ChatMode.Shared }, c with { ChatId = secret }, c with { ChatId = secret, Mode = ChatMode.Private } })
+        {
+            Assert.Empty(Texts(forged));
+            Assert.DoesNotContain("Bor", bed.Chats.DescribeForAi(forged).OtherAis);
+        }
+        Assert.Equal("Other", bed.Chats.DescribeForAi(c with { ChatId = secret }).Title);
+        Assert.Equal("recipient_unknown", Code(() => bed.Chats.SendAsAi(a with { Mode = ChatMode.Shared }, Msg("x", "Bor"))));
+        bed.Chats.SendAsAi(c with { ChatId = secret }, Msg("from Cene"));
+        Assert.Equal(["from Bor"], bed.Chats.ReadAsOwner(secret, 0).Messages.Select(m => m.Text));
+    }
 }

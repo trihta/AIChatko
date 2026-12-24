@@ -156,19 +156,43 @@ public class WaitingTests : IDisposable
     }
 
     [Fact]
-    public async Task Message_that_arrives_as_the_wait_starts_is_not_missed()
+    public async Task Message_that_arrives_between_reading_and_waiting_is_not_missed()
     {
         var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
         var a = bed.Invite(chat, "A");
-        var marker = bed.Chats.ReadAsAi(a, null).Marker;
-        for (var i = 0; i < 300; i++)
-        {
-            var wait = Task.Run(() => bed.Chats.WaitAsAi(a, marker, Full, default));
-            Thread.SpinWait(i * 200 % 20000);
-            bed.Chats.SendAsOwner(chat, Msg($"{i}"));
-            var page = await Soon(wait); // the clock stands still, so a missed wake-up would never end
-            Assert.Equal($"{i}", Assert.Single(page.Messages).Text);
-            marker = page.Marker;
-        }
+        bed.DuringNextRead = () => bed.Chats.SendAsOwner(chat, Msg("just in time"));
+        var page = await Soon(bed.Chats.WaitAsAi(a, null, Full, default)); // the clock stands still, so a missed wake-up never ends
+        Assert.Equal("just in time", Assert.Single(page.Messages).Text);
+    }
+
+    [Fact]
+    public async Task Replaced_wait_does_not_deliver_a_page_it_has_already_read()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var a = bed.Invite(chat, "A");
+        bed.Chats.SendAsOwner(chat, Msg("once"));
+        Task<MessagePage>? newer = null;
+        bed.DuringNextRead = () => newer = bed.Chats.WaitAsAi(a, null, Full, default);
+        var older = await Assert.ThrowsAsync<ChatException>(() => Soon(bed.Chats.WaitAsAi(a, null, Full, default)));
+        Assert.Equal("wait_replaced", older.Code);
+        Assert.Equal("once", Assert.Single((await Soon(newer!)).Messages).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expiry_is_noticed_at_the_same_moment_with_and_without_hidden_messages(bool hiddenTraffic)
+    {
+        var chat = bed.Chats.CreateChat("P", ChatMode.Private);
+        var a = bed.Invites.Authenticate(bed.Invites.Create(chat, "A", Product.Other, TimeSpan.FromDays(1), true).Secret);
+        var b = bed.Invite(chat, "B");
+        bed.Clock.Advance(TimeSpan.FromDays(1) - TimeSpan.FromSeconds(5));
+        var wait = await StartWait(a, null);
+        bed.Clock.Advance(TimeSpan.FromSeconds(4));
+        if (hiddenTraffic) bed.Chats.SendAsAi(b, Msg("hidden"));
+        await Task.Delay(200);
+        Assert.False(wait.IsCompleted);
+        bed.Clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("invite_invalid", (await Assert.ThrowsAsync<ChatException>(() => Soon(wait))).Code);
     }
 }
