@@ -8,8 +8,8 @@
 | Approved snapshot | main @ a72a5a2650153846d7af6c40900d477b19a486e2. Standard profile blob f7fa7d2385a47b4d92a364425f560e81653394a6. AEIV @ db082a5fd255153f37afd51a52bc260b6c97577e. Core blob ccc24ebec609a9785b998becbe76a2ebbcf975f1, matched with `git hash-object` on 2026-12-24 |
 | Risk | High. New unauthenticated network entry point that accepts invite secrets, enforces chat permissions and sends chat content to outside AI providers |
 | Related changes | 002.1 runs in parallel from the same baseline and merges first. See the [plan](003-plan.md#shared-files) |
-| Deviations and reasons | None yet. Decision 4 in the plan would depart from an MCP specification rule |
-| Open questions | Five decisions in the [plan](003-plan.md#decisions-for-tilen). Tests and code are paused until answered |
+| Deviations and reasons | `/mcp` does not check the Origin header, which the MCP specification asks for. Approved by Tilen as plan decision 4 |
+| Owner decision | Tilen approved the [plan](003-plan.md) at cd39931 on 2026-12-24, before any test or code. See the log |
 
 ## Before implementation
 
@@ -45,7 +45,7 @@ No candidate yet. Version 1. No storage change is planned, so existing data and 
 | Baseline suite | passed | a72a5a2 | 124 of 124 in the author workspace, SDK 10.0.405, Chrome, 2026-12-24 |
 | Full suite | pending | | |
 | Required scans | pending | | |
-| Real AI sessions | pending | | Depends on decisions 1 and 2 |
+| Real AI sessions | pending | | Claude and ChatGPT apps on the public server after step 4. Not possible in 003 |
 | Integration of approved main with 002.1 | pending | | Repeat every check on the integrated candidate |
 | Independent review | pending | | On the integrated candidate, in docs/reviews/003-review.md |
 
@@ -53,5 +53,12 @@ No candidate yet. Version 1. No storage change is planned, so existing data and 
 
 - Outstanding in main: 0 merges and 0 lines unreviewed, per review 002. High risk requires review before main regardless of count.
 - No specialist in scope.
-- State: planning complete, waiting for Tilen's approval of the plan. No merge or deployment is authorized.
-- Next safe action: record Tilen's answers here, then commit the first failing tests.
+- State: implementation in progress. No merge or deployment is authorized.
+
+## Implementation log
+
+2026-12-24 · Tilen answered the plan's questions in the project conversation: "The app will be on publicly reachable server. We will test it through chat. Pro. Plan ok."
+
+- **Plan:** approved with the recommended choices for decisions 3, 4 and 5.
+- **Decision 1:** no tunnel. The real test uses the chat apps against the public server. Deployment is step 4 and is not authorized here, and E6 and N2 still have to be closed first. Author's reading, to be corrected by Tilen if wrong: 003 therefore closes with the real-session test open, and step 4 must include it.
+- **Decision 2:** ChatGPT Pro. According to OpenAI's help page it can read through a custom connector but not write. The server test must check this. `send_message` stays marked as a write.
