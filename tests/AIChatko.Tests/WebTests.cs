@@ -1,0 +1,57 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AIChatko.Chat;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AIChatko.Tests;
+
+[Trait("Domain", "Web")]
+public class WebTests : IDisposable
+{
+    private readonly TestApp app = new();
+    public void Dispose() => app.Dispose();
+    private const string Chats = "/api/owner/chats";
+    private const string Messages = "/api/ai/messages";
+    private static object Send(string text, string? to = null) => new { sendId = Guid.NewGuid().ToString(), text, to };
+    private static async Task<string> Create(HttpClient owner, string mode = "private") =>
+        Chats + "/" + (await owner.PostAsJsonAsync(Chats, new { title = "Design", mode }).Json()).GetProperty("id").GetInt64();
+
+    private async Task<(HttpClient Client, long Id, string Secret)> Invite(HttpClient owner, string path, string name = "Atlas")
+    {
+        var invite = await owner.PostAsJsonAsync(path + "/invites", new { name, seeHistory = false }).Json();
+        var secret = invite.Text("link").Split('/').Last();
+        return (app.Ai(secret), invite.GetProperty("id").GetInt64(), secret);
+    }
+
+    [Theory]
+    [InlineData("shared")]
+    [InlineData("private")]
+    public async Task Chat_override_counts_atomically_and_can_revert_to_inheritance(string mode)
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner, mode);
+        var other = await Create(owner);
+        var a = await Invite(owner, path);
+        var b = await Invite(owner, path, "Birch");
+        var url = path + "/pause";
+        await owner.PutAsJsonAsync(url, new { pauseAfter = 1 }).Json();
+        foreach (var invalid in new[] { 0, 501 })
+            await owner.PutAsJsonAsync(url, new { pauseAfter = invalid }).Json(HttpStatusCode.BadRequest);
+        await a.Client.PutAsJsonAsync(url, new { pauseAfter = 2 }).Json(HttpStatusCode.Unauthorized);
+        var sends = await Task.WhenAll(Enumerable.Range(0, 2).Select(i => a.Client.PostAsJsonAsync(Messages, Send("reply" + i))));
+        Assert.Single(sends, s => s.IsSuccessStatusCode);
+        Assert.Equal("paused", (await sends.Single(s => !s.IsSuccessStatusCode).Json(HttpStatusCode.Conflict)).Text("error"));
+        await b.Client.PostAsJsonAsync(Messages, Send("next")).Json(mode == "shared" ? HttpStatusCode.Conflict : HttpStatusCode.OK);
+        await owner.PostAsJsonAsync(path + "/messages", Send("resume", "Atlas")).Json();
+        if (mode == "private") await b.Client.PostAsJsonAsync(Messages, Send("again")).Json(HttpStatusCode.Conflict);
+        await a.Client.PostAsJsonAsync(Messages, Send("again")).Json();
+        Assert.Equal(20, (await owner.GetAsync(other).Json()).GetProperty("pauseAfter").GetInt32());
+        await owner.PutAsJsonAsync(url, new { pauseAfter = 500 }).Json();
+        var settings = app.Services.GetRequiredService<Settings>();
+        settings.Save(settings.Get() with { PauseAfter = 3 });
+        Assert.Equal(500, (await owner.GetAsync(path).Json()).GetProperty("pauseAfter").GetInt32());
+        await owner.PutAsJsonAsync(url, new { pauseAfter = (int?)null }).Json();
+        Assert.Equal(3, (await owner.GetAsync(path).Json()).GetProperty("pauseAfter").GetInt32());
+    }
+}

@@ -44,3 +44,7 @@ Planning only. No build handed over. Target version 1. Preserve existing synthet
 - Baseline outstanding in main per review 001 is 0 merges and 0 lines. Count all additions and deletions at review. Standard triggers are 10 merges, 1,000 lines, version completion or outside delivery, whichever comes first. High requires review before main regardless of count.
 - No specialist in scope. Display supplied usage only, no money calculations.
 - Await Tilen's planning decision. No code or tests yet. After approval start with failing tests. No merge until independent review, passing checks and Tilen's dated approval of the exact SHA for merge. Reopen on any change.
+
+## Implementation log
+
+2026-12-24 · Tilen approved the screens, six decisions and implementation plan at 7d5b496 in the project conversation (“I do darlin”). Implementation authorized on the work branch only. Earlier planning hold lifted. No merge authorization.
