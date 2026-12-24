@@ -43,6 +43,33 @@ public class LiveBrowserTests
     }
 
     [Fact]
+    public Task Invalid_current_password_keeps_session_and_draft() => Run(async (page, _, _, _) =>
+    {
+        await page.FillAsync("#draft", "local draft");
+        await page.ClickAsync("#settings");
+        await page.FillAsync("#current", "incorrect synthetic password");
+        await page.FillAsync("#replacement", "another synthetic password");
+        await page.ClickAsync("#changePassword button");
+        await Assertions.Expect(page.Locator("#preferences #error")).ToContainTextAsync("login invalid");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(page.Locator("#draft")).ToHaveValueAsync("local draft");
+    });
+
+    [Fact]
+    public Task Logged_out_session_clears_another_tab() => Run(async (page, chats, ai, _) =>
+    {
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("private history"));
+        await page.Locator("#messages article").WaitForAsync();
+        var second = await page.Context.NewPageAsync();
+        await second.GotoAsync(page.Url);
+        await second.Locator("#messages article").WaitForAsync();
+        await page.ClickAsync("#logout");
+        await second.EvaluateAsync("() => document.dispatchEvent(new Event('visibilitychange'))");
+        await Assertions.Expect(second.Locator("#username")).ToBeVisibleAsync();
+        await Assertions.Expect(second.Locator("#messages article")).ToHaveCountAsync(0);
+    });
+
+    [Fact]
     public Task Heartbeats_keep_idle_stream_open_without_refreshing_session() => Run(async (page, _, _, _) =>
     {
         await page.Clock.InstallAsync();
