@@ -45,7 +45,7 @@ public class BrowserTests
         var link = await page.InputValueAsync("#link");
         var ai = server.Services.GetRequiredService<InviteService>().Authenticate(link.Split('/').Last());
         await page.ClickAsync("#done");
-        await page.WaitForFunctionAsync("document.getElementById('link').value === ''");
+        await Assertions.Expect(page.Locator("#link")).ToHaveValueAsync("");
         await page.SelectOptionAsync("#to", "Atlas");
         await page.FillAsync("#draft", "Question");
         await page.ClickAsync("#send");
@@ -58,7 +58,7 @@ public class BrowserTests
         await page.Context.SetOfflineAsync(true);
         for (int i = 0; i < 201; i++) chats.SendAsOwner(ai.ChatId, TestBed.Msg("Batch " + i));
         await page.Context.SetOfflineAsync(false);
-        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await page.EvaluateAsync("() => window.dispatchEvent(new Event('online'))");
         await page.GetByText("Batch 200", new() { Exact = true }).WaitForAsync();
         Assert.Equal(203, await page.Locator("#messages article").CountAsync());
         await page.ClickAsync("#participants button");
@@ -80,7 +80,7 @@ public class BrowserTests
         await page.ClickAsync("#menu");
         await page.ClickAsync("#settings");
         Assert.Contains("Version 1", await page.InnerTextAsync("dialog[open]"));
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
         await page.Keyboard.PressAsync("Escape");
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal("Unsent", await page.InputValueAsync("#draft"));
