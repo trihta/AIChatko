@@ -33,7 +33,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     public long CreateChat(string title, ChatMode mode)
     {
         title = title.Trim();
-        if (title.Length is 0 or > 100 || title.Any(char.IsControl)) throw new ChatException("title_invalid");
+        if (title.Length is 0 or > 100 || Labels.HasLineBreak(title)) throw new ChatException("title_invalid");
         using var db = database.Open();
         db.Exec("INSERT INTO chat(title, mode, created_at) VALUES($title, $mode, $now)",
             ("$title", title), ("$mode", (int)mode), ("$now", Now()));
@@ -76,6 +76,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     {
         using var db = database.Open();
         if (db.Exec("DELETE FROM chat WHERE id = $chat", ("$chat", chatId)) == 0) throw new ChatException("not_found");
+        db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); // the write-ahead log still holds the deleted text
         signal.Notify(chatId);
     }
 
@@ -93,7 +94,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     public OwnerMessageView SendAsOwner(long chatId, NewMessage message)
     {
         var limits = settings.Get();
-        Validate(message, limits);
+        Validate(message);
         Row row;
         using (var db = database.Open())
         using (var transaction = db.BeginTransaction())
@@ -101,6 +102,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
             if (db.Scalar("SELECT count(*) FROM chat WHERE id = $chat", ("$chat", chatId)) == 0) throw new ChatException("not_found");
             var recipient = FindRecipient(db, chatId, message.To);
             if (Repeat(db, chatId, null, message, recipient) is { } first) return ForOwner(first);
+            RequireSize(message, limits);
             if (recipient is { Active: false }) throw new ChatException("recipient_unknown");
             row = Insert(db, chatId, null, message, recipient);
             transaction.Commit();
@@ -112,7 +114,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     public MessageView SendAsAi(Caller caller, NewMessage message)
     {
         var limits = settings.Get();
-        Validate(message, limits);
+        Validate(message);
         // Same answer for every name, so a private-chat AI cannot test who else is there.
         if (caller.Mode == ChatMode.Private && message.To is not null) throw new ChatException("recipient_unknown");
         Row row;
@@ -122,6 +124,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
             RequireActive(db, caller);
             var recipient = FindRecipient(db, caller.ChatId, message.To);
             if (Repeat(db, caller.ChatId, caller.ParticipantId, message, recipient) is { } first) return first.View;
+            RequireSize(message, limits);
             if (recipient is { Active: false }) throw new ChatException("recipient_unknown");
             RequireNotPaused(db, caller, limits);
             RequireRate(db, caller, limits);
@@ -132,10 +135,14 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         return row.View;
     }
 
-    private static void Validate(NewMessage message, Limits limits)
+    private static void RequireSize(NewMessage message, Limits limits)
+    {
+        if (Encoding.UTF8.GetByteCount(message.Text) > limits.MessageBytes) throw new ChatException("message_too_large");
+    }
+
+    private static void Validate(NewMessage message)
     {
         if (string.IsNullOrWhiteSpace(message.Text)) throw new ChatException("message_empty");
-        if (Encoding.UTF8.GetByteCount(message.Text) > limits.MessageBytes) throw new ChatException("message_too_large");
         if (string.IsNullOrWhiteSpace(message.SendId) || message.SendId.Length > 64) throw new ChatException("send_id_invalid");
     }
 
@@ -229,7 +236,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
             var changed = waiter.Changed; // before reading, so a message arriving in between is noticed
             var (page, news) = Read(caller, marker);
             if (news) return page;
-            if (waiter.Superseded) return new MessagePage([], marker ?? markers.Create(caller.ParticipantId, 0), false);
+            if (waiter.Superseded) throw new ChatException("wait_replaced"); // an empty page would make both sessions ask again at once
             var left = limit - clock.GetElapsedTime(start);
             if (left <= TimeSpan.Zero) return page;
 
@@ -254,7 +261,9 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         if (more) rows.RemoveAt(batch);
         var next = rows.Count > 0 ? markers.Create(caller.ParticipantId, rows[^1].Seq)
             : marker ?? markers.Create(caller.ParticipantId, 0);
-        return (new MessagePage(rows.ConvertAll(r => r.View), next, more), more || rows.Any(r => r.SenderId != caller.ParticipantId));
+        // In a private chat, "to" would show whether a message also went to others.
+        var views = rows.ConvertAll(r => caller.Mode == ChatMode.Private ? r.View with { To = null } : r.View);
+        return (new MessagePage(views, next, more), more || rows.Any(r => r.SenderId != caller.ParticipantId));
     }
 
     // ---- Shared helpers ----

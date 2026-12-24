@@ -62,6 +62,7 @@ public static class OwnerEndpoints
     private static string CheckPassword(HttpContext context, OwnerAccount account, LoginThrottle throttle, string? name, string? password)
     {
         var address = LoginThrottle.Key(context.Connection.RemoteIpAddress);
+        using var check = throttle.TryStartCheck() ?? throw new ChatException("login_busy", 1);
         if (throttle.TryBegin(address) is { } wait)
             throw new ChatException("login_slowed", (int)Math.Ceiling(wait.TotalSeconds));
         var stamp = account.Verify(name ?? "", password ?? "") ?? throw new ChatException("login_invalid");

@@ -14,7 +14,7 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
         long chatId, string name, Product product, TimeSpan? lifetime, bool seeHistory)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 40 || name.Any(char.IsControl) || Same(name, OwnerName)) throw new ChatException("name_invalid");
+        if (name.Length is 0 or > 40 || Labels.HasInvisible(name) || Same(name, OwnerName)) throw new ChatException("name_invalid");
         var duration = lifetime ?? TimeSpan.FromDays(settings.Get().InviteDays);
         if (duration < TimeSpan.FromDays(1) || duration > TimeSpan.FromDays(90)) throw new ChatException("setting_invalid");
 
@@ -26,7 +26,7 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
         using var transaction = db.BeginTransaction();
         if (db.Scalar("SELECT count(*) FROM chat WHERE id = $chat", ("$chat", chatId)) == 0) throw new ChatException("not_found");
         if (db.Query("SELECT name FROM participant WHERE chat_id = $chat", r => r.GetString(0), ("$chat", chatId)).Any(n => Same(n, name)))
-            throw new ChatException("name_invalid");
+            throw new ChatException("name_taken");
         db.Exec("""
             INSERT INTO participant(chat_id, name, product, secret_hash, created_at, expires_at, history_after_seq)
             VALUES($chat, $name, $product, $hash, $now, $expires,

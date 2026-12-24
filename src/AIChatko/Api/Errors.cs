@@ -20,6 +20,14 @@ public static class Errors
             if (context.Request.ContentLength > MaxBody) throw new ChatException("request_too_large");
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxBody;
             await next();
+            if (context.Response is { HasStarted: false, StatusCode: >= 400 } and { ContentLength: null })
+                await Write(context, context.Response.StatusCode, context.Response.StatusCode switch
+                {
+                    404 => "not_found",
+                    405 => "method_invalid",
+                    415 => "content_type_invalid",
+                    _ => "request_invalid",
+                });
         }
         catch (ChatException e)
         {
@@ -56,9 +64,10 @@ public static class Errors
         "invite_invalid" or "login_invalid" => StatusCodes.Status401Unauthorized,
         "origin_invalid" => StatusCodes.Status403Forbidden,
         "not_found" => StatusCodes.Status404NotFound,
-        "paused" or "send_id_reused" => StatusCodes.Status409Conflict,
+        "paused" or "send_id_reused" or "name_taken" or "wait_replaced" => StatusCodes.Status409Conflict,
         "message_too_large" or "request_too_large" => StatusCodes.Status413PayloadTooLarge,
-        "rate_limited" or "login_slowed" => StatusCodes.Status429TooManyRequests,
+        "rate_limited" or "login_slowed" or "login_busy" => StatusCodes.Status429TooManyRequests,
+        "shutting_down" => StatusCodes.Status503ServiceUnavailable,
         _ => StatusCodes.Status400BadRequest,
     };
 }

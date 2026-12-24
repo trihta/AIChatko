@@ -29,9 +29,20 @@ public static class AiEndpoints
                 : Results.Ok(new { title, caller.Mode, You = caller.Name });
         });
 
-        ai.MapGet("/messages", (HttpContext context, string? after, int? wait, InviteService invites, ChatService chats) =>
-            chats.WaitAsAi(Authenticate(context, invites), string.IsNullOrEmpty(after) ? null : after,
-                TimeSpan.FromSeconds(wait ?? 0), context.RequestAborted));
+        ai.MapGet("/messages", async (HttpContext context, string? after, int? wait, InviteService invites, ChatService chats,
+            IHostApplicationLifetime app) =>
+        {
+            var caller = Authenticate(context, invites);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, app.ApplicationStopping);
+            try
+            {
+                return await chats.WaitAsAi(caller, string.IsNullOrEmpty(after) ? null : after, TimeSpan.FromSeconds(wait ?? 0), stop.Token);
+            }
+            catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
+            {
+                throw new ChatException("shutting_down", 5); // otherwise a restart would last as long as the longest wait
+            }
+        });
 
         ai.MapPost("/messages", (HttpContext context, SendRequest message, InviteService invites, ChatService chats) =>
             chats.SendAsAi(Authenticate(context, invites), message.ToMessage()));

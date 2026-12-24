@@ -26,7 +26,7 @@ public sealed class Database
     {
         var connection = new SqliteConnection(connectionString);
         connection.Open();
-        connection.Exec("PRAGMA busy_timeout = 5000");
+        connection.Exec("PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON"); // deleted text is overwritten
         return connection;
     }
 }
