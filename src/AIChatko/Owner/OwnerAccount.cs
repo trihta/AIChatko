@@ -74,6 +74,14 @@ public sealed class OwnerAccount(Database database, TimeProvider clock)
         return true;
     }
 
+    // Passive streams must never extend the lifetime of a login.
+    public bool SessionValid(string token)
+    {
+        using var db = database.Open();
+        return db.Scalar("SELECT expires_at FROM owner_session WHERE token_hash=$token",
+            ("$token", Hash(token))) > clock.GetUtcNow().ToUnixTimeMilliseconds();
+    }
+
     public void EndSession(string token)
     {
         using var db = database.Open();

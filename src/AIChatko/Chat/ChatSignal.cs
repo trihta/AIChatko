@@ -6,6 +6,18 @@ public sealed class ChatSignal
     private readonly Lock gate = new();
     private readonly Dictionary<long, Waiter> waiters = [];
 
+    private TaskCompletionSource owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task OwnerChanged { get { lock (gate) return owner.Task; } }
+
+    public void NotifyOwner()
+    {
+        lock (gate)
+        {
+            owner.TrySetResult();
+            owner = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
     public int Waiting { get { lock (gate) return waiters.Count; } }
 
     /// <summary>Starts waiting and ends any older wait by the same AI.</summary>
@@ -20,6 +32,7 @@ public sealed class ChatSignal
 
     public void Notify(long chatId)
     {
+        NotifyOwner();
         lock (gate)
             foreach (var waiter in waiters.Values)
                 if (waiter.ChatId == chatId) waiter.Wake(superseded: false);

@@ -22,6 +22,7 @@ public static class OwnerEndpoints
         var open = app.MapGroup("/api/owner").AddEndpointFilter(RequireSameSite);
         var owner = app.MapGroup("/api/owner").RequireAuthorization().AddEndpointFilter(RequireSameSite);
 
+        owner.MapGet("/events", OwnerEvents.Stream);
         open.MapPost("/login", async (LoginRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
             await SignIn(context, account, await CheckPassword(context, account, throttle, request.Name, request.Password)));
 
@@ -96,7 +97,10 @@ public static class OwnerEndpoints
     {
         var request = context.HttpContext.Request;
         if (!HttpMethods.IsGet(request.Method) && request.Headers.Origin != request.Address()) throw new ChatException("origin_invalid");
-        return await next(context);
+        var result = await next(context);
+        if (!HttpMethods.IsGet(request.Method) && !request.Path.Value!.EndsWith("/messages", StringComparison.Ordinal))
+            context.HttpContext.RequestServices.GetRequiredService<ChatSignal>().NotifyOwner();
+        return result;
     }
 
     private static IResult Done(Action action)
