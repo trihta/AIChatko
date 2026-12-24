@@ -2,7 +2,7 @@ import {node, message, participant} from './render.js'
 const $ = id => document.getElementById(id)
 const show = id => $(id).showModal()
 const val = id => $(id).value
-let selected, details, source, after = 0, pending = false, running = false, renew, confirmAction
+let selected, details, source, pending = false, running = false, renew, confirmAction
 const drafts = new Map()
 const chat = () => '/chats/' + selected
 const draft = () => drafts.get(selected)
@@ -75,9 +75,7 @@ function select(id) {
     if (selected === id) return
     selected = id
     details = null
-    after = 0
-    $('messages').replaceChildren()
-    $('jump').hidden = true
+    timeline.reset()
     $('conversation').hidden = true
     $('participants').replaceChildren()
     $('heading').textContent = 'AIChatko'
@@ -176,21 +174,107 @@ async function reconcile() {
     const data = await request(chat())
     if (id !== selected) return
     drawDetails(data)
-    const log = $('messages')
-    do {
-        const page = await request(chat() + '/messages?after=' + after)
-        if (id !== selected) return
-        const follow = after === 0 || log.scrollHeight - log.clientHeight - log.scrollTop < 50
-        for (const m of page.messages) {
-            if (m.seq <= after) continue
-            log.append(message(m))
-            after = m.seq
-        }
-        if (follow) bottom()
-        else if (page.messages.length) $('jump').hidden = false
-        if (!page.more) break
-    } while (true)
+    await timeline.sync()
 }
+// The DOM is a contiguous window. Never infer adjacent sequence numbers across gaps.
+function historyWindow() {
+    const log = $('messages')
+    const older = $('older'), newer = $('newer'), jump = $('jump')
+    let first, last, generation = 0, busy = false
+    const nearEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop < 50
+    const at = item => Number(item.dataset.seq)
+    function reset() {
+        generation++
+        first = last = undefined
+        busy = false
+        log.replaceChildren()
+        older.hidden = newer.hidden = jump.hidden = true
+        older.disabled = newer.disabled = false
+    }
+    function controls(moreBefore, moreAfter) {
+        older.hidden = !moreBefore
+        newer.hidden = !moreAfter
+        jump.hidden = !moreAfter
+    }
+    function add(rows, prepend) {
+        const nodes = rows.map(m => {
+            const item = message(m)
+            item.dataset.seq = m.seq
+            return item
+        })
+        const anchor = prepend ? log.firstElementChild : null
+        const top = anchor?.getBoundingClientRect().top
+        if (prepend) log.prepend(...nodes)
+        else log.append(...nodes)
+        const trimmed = log.childElementCount > 150
+        while (log.childElementCount > 150)
+            (prepend ? log.lastElementChild : log.firstElementChild).remove()
+        if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - top
+        first = log.firstElementChild && at(log.firstElementChild)
+        last = log.lastElementChild && at(log.lastElementChild)
+        return trimmed
+    }
+    async function latest() {
+        const token = ++generation
+        const page = await request(chat() + '/history')
+        if (token !== generation) return
+        log.replaceChildren()
+        add(page.messages, false)
+        controls(page.more, false)
+        bottom()
+    }
+    async function sync() {
+        if (busy || !newer.hidden) return
+        if (!last) return latest()
+        const token = generation
+        const page = await request(chat() + '/history?after=' + last)
+        if (token !== generation || !page.messages.length) return
+        const follow = nearEnd()
+        if (!follow && log.childElementCount + page.messages.length > 150) {
+            controls(!older.hidden, true)
+            return
+        }
+        // Catch up after a long outage with one latest page. Older pages remain reachable.
+        if (follow && page.more) return latest()
+        const trimmed = add(page.messages, false)
+        controls(trimmed || !older.hidden, page.more)
+        if (follow) bottom()
+        else jump.hidden = false
+    }
+    async function navigate(direction) {
+        if (busy || !selected) return
+        busy = true
+        older.disabled = newer.disabled = true
+        const id = selected
+        const token = ++generation
+        try {
+            if (direction === 'latest') {
+                await latest()
+                return
+            }
+            const back = direction === 'before'
+            const page = await request(chat() + '/history?' + direction + '=' + (back ? first : last))
+            if (token !== generation) return
+            const trimmed = add(page.messages, back)
+            if (back) controls(page.more, trimmed || !newer.hidden)
+            else {
+                controls(trimmed || !older.hidden, page.more)
+                if (page.messages.length) log.children[log.childElementCount - page.messages.length].scrollIntoView({block:'start'})
+            }
+        } finally {
+            if (selected === id) {
+                busy = false
+                older.disabled = newer.disabled = false
+                refresh()
+            }
+        }
+    }
+    older.onclick = action(() => navigate('before'))
+    newer.onclick = action(() => navigate('after'))
+    jump.onclick = action(() => newer.hidden ? bottom() : navigate('latest'))
+    return {reset, sync}
+}
+const timeline = historyWindow()
 const initialDelay = 2000
 let retryTimer = null, retryDelay = initialDelay
 
@@ -258,7 +342,6 @@ $('login').onsubmit = action(async () => {
     } finally { $('password').value = '' }
 })
 $('logout').onclick = action(async () => { await post('/logout'); leave() })
-$('jump').onclick = bottom
 $('resume').onclick = action(() => post(chat() + '/continue'))
 $('draft').oninput = $('to').onchange = () => {
     Object.assign(draft(), {text:val('draft'),to:val('to'),key:null})

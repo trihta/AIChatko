@@ -10,8 +10,17 @@ export function message(m) {
     const article = node('article', null, m.from === 'Owner' ? 'mine' : '')
     const title = m.from + (m.to ? ' → ' + m.to : '')
     article.append(node('b', title), node('small', new Date(m.sentAt).toLocaleString()))
-    let list, code
-    for (const line of m.text.split('\n')) {
+    const literal = () => {
+        while (article.childElementCount > 2) article.lastElementChild.remove()
+        article.append(node('div', m.text))
+        return article
+    }
+    const lines = m.text.split('\n', 101)
+    if (lines.length > 100 || !/[*\x60]|^(?:~~~|- )/m.test(m.text)) return literal()
+    let list, code, count = 2
+    for (const line of lines) {
+        // Reserve a row and a possible list wrapper or blank-line break.
+        if ((count += 2) > 500) return literal()
         if (line.startsWith('~~~') || line.startsWith('\x60\x60\x60')) {
             if (code) code = null
             else { code = node('pre',''); article.append(code) }
@@ -25,6 +34,7 @@ export function message(m) {
         const row = node(bullet ? 'li' : 'div')
         const text = bullet ? line.slice(2) : line
         for (const part of text.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|\x60[^\x60\n]+\x60)/g)) {
+            if (++count > 500) return literal()
             if (part.startsWith('**') && part.endsWith('**') && part.length > 4)
                 row.append(node('strong', part.slice(2,-2)))
             else if (part.length > 2 && part.at(-1) === part[0] && ['*','\x60'].includes(part[0]))

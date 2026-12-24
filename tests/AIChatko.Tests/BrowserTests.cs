@@ -104,7 +104,21 @@ public class BrowserTests
         await page.Context.SetOfflineAsync(false);
         await page.EvaluateAsync("() => window.dispatchEvent(new Event('online'))");
         await page.GetByText("Batch 200", new() { Exact = true }).WaitForAsync();
-        Assert.Equal(203, await page.Locator("#messages article").CountAsync());
+        // All 203 messages remain accessible even though they cannot be mounted together.
+        var seen = new HashSet<string>();
+        for (int step = 0; step < 6; step++)
+        {
+            var rows = await page.Locator("#messages article > div").AllTextContentsAsync();
+            Assert.InRange(rows.Count, 1, 150);
+            seen.UnionWith(rows);
+            if (await page.Locator("#older").IsHiddenAsync()) break;
+            await page.ClickAsync("#older");
+            await Assertions.Expect(page.Locator("#older")).ToBeEnabledAsync();
+        }
+        Assert.Equal(203, seen.Count);
+        Assert.Contains("Question", seen);
+        Assert.Contains("Reply", seen);
+        for (int i = 0; i < 201; i++) Assert.Contains("Batch " + i, seen);
     });
 
     [Fact]

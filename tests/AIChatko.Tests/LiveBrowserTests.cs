@@ -93,7 +93,11 @@ public class LiveBrowserTests
         var rows = page.Locator("#messages article");
         Assert.Equal(50, await rows.CountAsync());
         await Assertions.Expect(rows.First).ToContainTextAsync("row 155");
-        for (int i = 0; i < 4; i++) await page.ClickAsync("#older");
+        for (int i = 0; i < 4; i++)
+        {
+            await page.ClickAsync("#older");
+            await Assertions.Expect(page.Locator("#older")).ToBeEnabledAsync();
+        }
         await Assertions.Expect(rows.First).ToContainTextAsync("row 0");
         Assert.True(await rows.CountAsync() <= 150);
         chats.SendAsOwner(other, TestBed.Msg("fresh reply"));

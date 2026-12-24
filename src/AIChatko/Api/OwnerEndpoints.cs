@@ -48,6 +48,8 @@ public static class OwnerEndpoints
             Done(() => chats.SetPause(id, request.PauseAfter)));
         owner.MapDelete("/chats/{id:long}", (long id, ChatService chats) => Done(() => chats.DeleteChat(id)));
 
+        owner.MapGet("/chats/{id:long}/history", (long id, long? before, long? after, ChatService chats) =>
+            chats.OwnerHistory(id, before, after));
         owner.MapGet("/chats/{id:long}/messages", (long id, long? after, ChatService chats) => chats.ReadAsOwner(id, after ?? 0));
         owner.MapPost("/chats/{id:long}/messages", (long id, AiEndpoints.SendRequest message, ChatService chats) =>
             chats.SendAsOwner(id, message.ToMessage()));
