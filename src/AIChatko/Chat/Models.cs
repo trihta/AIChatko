@@ -14,6 +14,18 @@ public record MessageView(Guid Id, string From, string? To, string Text, DateTim
 
 public record MessagePage(IReadOnlyList<MessageView> Messages, string Marker, bool More);
 
+/// <summary>How much text one page may carry, with the size of a text as the interface sends it.</summary>
+public record PageBudget(int Limit, Func<string, int> Size)
+{
+    /// <summary>The number of messages that fit. Never zero, so a large message cannot block the ones after it.</summary>
+    public int Fitting(IEnumerable<string> texts)
+    {
+        long used = 0;
+        var count = texts.TakeWhile(text => (used += Size(text)) <= Limit).Count();
+        return Math.Max(count, 1);
+    }
+}
+
 public record OwnerMessageView(long Seq, Guid Id, string From, string? To, string Text, DateTimeOffset SentAt);
 
 public record OwnerMessagePage(IReadOnlyList<OwnerMessageView> Messages, bool More);

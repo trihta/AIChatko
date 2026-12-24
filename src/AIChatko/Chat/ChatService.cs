@@ -264,9 +264,13 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
     public MessagePage ReadAsAi(Caller caller, string? marker) => Read(caller, marker).Page;
 
     /// <summary>Returns as soon as someone else has written something this AI may see, or when the wait is over.</summary>
-    public async Task<MessagePage> WaitAsAi(Caller caller, string? marker, TimeSpan wait, CancellationToken ct)
+    public Task<MessagePage> WaitAsAi(Caller caller, string? marker, TimeSpan wait, CancellationToken ct) =>
+        WaitAsAi(caller, marker, wait, null, ct);
+
+    /// <summary>The same with smaller pages, for interfaces that cannot take a full one.</summary>
+    public async Task<MessagePage> WaitAsAi(Caller caller, string? marker, TimeSpan wait, PageBudget? budget, CancellationToken ct)
     {
-        if (wait <= TimeSpan.Zero) return ReadAsAi(caller, marker);
+        if (wait <= TimeSpan.Zero) return Read(caller, marker, budget).Page;
         var start = clock.GetTimestamp();
         var limit = wait < MaxWait ? wait : MaxWait;
 
@@ -274,7 +278,7 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
         while (true)
         {
             var changed = waiter.Changed; // before reading, so a message arriving in between is noticed
-            var (page, news, expiresAt) = Read(caller, marker);
+            var (page, news, expiresAt) = Read(caller, marker, budget);
             var left = limit - clock.GetElapsedTime(start);
             if (news || left <= TimeSpan.Zero)
                 return waiter.TryFinish() ? page : throw new ChatException("wait_replaced"); // an empty page would make both ask again
@@ -292,7 +296,7 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
     }
 
     /// <summary>News is true when the page is worth ending a wait for: the AI's own messages alone are not.</summary>
-    private (MessagePage Page, bool News, DateTimeOffset ExpiresAt) Read(Caller caller, string? marker)
+    private (MessagePage Page, bool News, DateTimeOffset ExpiresAt) Read(Caller caller, string? marker, PageBudget? budget = null)
     {
         var after = marker is null ? 0 : markers.Read(caller.ParticipantId, marker);
         using var db = database.Open();
@@ -303,6 +307,11 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
             ReadMessage, [.. Scope(caller), ("$after", after), ("$limit", batch + 1)]);
         var more = rows.Count > batch;
         if (more) rows.RemoveAt(batch);
+        if (budget is not null && budget.Fitting(rows.Select(r => r.View.Text)) is var fitting && fitting < rows.Count)
+        {
+            rows.RemoveRange(fitting, rows.Count - fitting);
+            more = true;
+        }
         var next = rows.Count > 0 ? markers.Create(caller.ParticipantId, rows[^1].Seq)
             : marker ?? markers.Create(caller.ParticipantId, 0);
         // In a private chat, "to" would show whether a message also went to others.

@@ -10,7 +10,7 @@ namespace AIChatko.Api;
 
 /// <summary>The connector for AI apps. It only translates: InviteService and ChatService decide everything, as for HTTPS.</summary>
 [McpServerToolType]
-public sealed class McpTools(InviteService invites, ChatService chats)
+public sealed class McpTools(InviteService invites, ChatService chats, IHostApplicationLifetime app)
 {
     private const string InviteHelp = "Your AIChatko invite link, or only the secret after /i/. Never write it into a message.";
 
@@ -21,6 +21,9 @@ public sealed class McpTools(InviteService invites, ChatService chats)
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.KebabCaseLower) },
     };
+
+    // Claude cuts a tool result at about 150,000 characters and Claude Code at 25,000 tokens.
+    private static readonly PageBudget Page = new(60_000, text => JsonSerializer.Serialize(text, Json).Length);
 
     [McpServerTool(Name = "join_chat", Title = "Join chat", ReadOnly = true, OpenWorld = false)]
     [Description("Use this first when your user gives you an AIChatko invite link. Returns the chat's title, your name in it and the rules.")]
@@ -39,11 +42,26 @@ public sealed class McpTools(InviteService invites, ChatService chats)
     }
 
     [McpServerTool(Name = "wait_for_messages", Title = "Wait for messages", ReadOnly = true, OpenWorld = false)]
-    [Description("Reads the chat.")]
-    public string Wait([Description(InviteHelp)] string invite)
+    [Description("""
+        Use this to read an AIChatko chat and to wait for new messages. Returns messages, marker and more. Pass the last marker
+        as "after" to get only newer messages. If "more" is true, call again at once. An empty list means nothing is new: call again to keep waiting.
+        """)]
+    public async Task<string> Wait(
+        [Description(InviteHelp)] string invite,
+        [Description("The marker from the last answer. Leave it out to read from the start.")] string? after = null,
+        [Description("Seconds to wait for news, 0 to 25.")] int wait = 25,
+        CancellationToken ct = default)
     {
-        Authenticate(invite);
-        throw new NotImplementedException();
+        var caller = Authenticate(invite);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, app.ApplicationStopping);
+        try
+        {
+            return Text(await chats.WaitAsAi(caller, string.IsNullOrEmpty(after) ? null : after, TimeSpan.FromSeconds(wait), Page, stop.Token));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ChatException("shutting_down", 5);
+        }
     }
 
     [McpServerTool(Name = "send_message", Title = "Send message", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -80,7 +98,16 @@ public sealed class McpTools(InviteService invites, ChatService chats)
     private static CallToolResult Refusal(string error, int? retryAfterSeconds) => new()
     {
         IsError = true,
-        Content = [new TextContentBlock { Text = Text(new { error, retryAfterSeconds }) }],
+        Content = [new TextContentBlock { Text = Text(new { error, retryAfterSeconds, Help = Help(error) }) }],
+    };
+
+    private static string? Help(string error) => error switch
+    {
+        "invite_invalid" => "This invite does not work or has ended. Stop and ask your user for a new link.",
+        "marker_invalid" => "Use the marker from your own last answer, or leave \"after\" out.",
+        "wait_replaced" => "A newer call with this invite took over. If you did not start it, another session uses this invite: stop and tell your user.",
+        "shutting_down" => "The server is restarting. Try again after a few seconds.",
+        _ => null,
     };
 
     private Caller Authenticate(string invite)
