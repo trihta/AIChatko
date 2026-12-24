@@ -10,6 +10,10 @@ public sealed class OwnerAccount(Database database)
 {
     public const int MinPasswordLength = 12;
     private const int MaxPasswordLength = 256;
+    private const int MaxNameLength = 40;
+
+    /// <summary>False for input that can never be right, so it needs no password check.</summary>
+    public static bool Plausible(string name, string password) => name.Length <= MaxNameLength && password.Length <= MaxPasswordLength;
 
     private static readonly PasswordHasher<OwnerAccount> Hasher = new();
     private static readonly string UnusedHash = Hasher.HashPassword(null!, NewStamp());
@@ -17,7 +21,7 @@ public sealed class OwnerAccount(Database database)
     public void Create(string name, string password)
     {
         name = name.Trim();
-        if (name.Length is 0 or > 40) throw new ChatException("name_invalid");
+        if (name.Length is 0 or > MaxNameLength) throw new ChatException("name_invalid");
         RequireStrong(password);
         using var db = database.Open();
         if (db.Exec("INSERT OR IGNORE INTO owner(id, name, password_hash, security_stamp) VALUES(1, $name, $hash, $stamp)",

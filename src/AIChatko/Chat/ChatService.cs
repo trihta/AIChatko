@@ -76,8 +76,16 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     {
         using var db = database.Open();
         if (db.Exec("DELETE FROM chat WHERE id = $chat", ("$chat", chatId)) == 0) throw new ChatException("not_found");
-        db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); // the write-ahead log still holds the deleted text
         signal.Notify(chatId);
+        try
+        {
+            // The write-ahead log still holds the deleted text. If another program is reading the file, do not
+            // hold up everyone else: the chat is already deleted, and a later checkpoint clears the log.
+            db.Exec("PRAGMA busy_timeout = 250; PRAGMA wal_checkpoint(TRUNCATE)");
+        }
+        catch (SqliteException)
+        {
+        }
     }
 
     /// <summary>Lets paused AIs send again without an owner message.</summary>

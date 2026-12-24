@@ -2,14 +2,14 @@
 
 | Field | Record |
 |---|---|
-| Owner, contributors, roles | Owner: Tilen. Author: Claude (planning, code, tests). Reviewer: a fresh AI session that did not contribute, to be named in the review record |
+| Owner, contributors, roles | Owner: Tilen. Author: Claude (planning, code, tests). Reviewer: a separate AI agent, described in [review 001](../reviews/001-review.md) |
 | Authorized scope | Build step 1 of [the brief](../brief.md): chat service, storage, owner login, visibility rules, limits, HTTPS API and the product setting on invites. Work happens on branch `work/001-chat-service` |
 | Exclusions | Web pages and live updates, usage figures, MCP, Docker and deployment, backup, Ollama bridge, usage scripts. No merge into main, deployment or real data |
 | Approval reference | Tilen approved the brief and profile in the project conversation on 2026-12-24 and committed them as 885d926. Tilen approved the plan and its seven decisions on 2026-12-24 at 09:42 |
 | Approved profile revision | main @ 885d9269f491bbf181a904e081edc3825c692a6f |
 | Core pin | trihta/AEIV @ db082a5fd255153f37afd51a52bc260b6c97577e. Local core blob ccc24ebec609a9785b998becbe76a2ebbcf975f1 equals the pinned blob. Checked 2026-12-24 |
 | Review level | Standard |
-| Change risk | **High.** Triggers: authentication, permissions, secret handling, external data destinations. Independent review is required before main |
+| Change risk | **High.** Triggers: authentication, permissions, secret handling, external data destinations, stored-data deletion. Independent review is required before main |
 | Related changes | Build steps 2 to 5 depend on this one |
 | Deviations and reasons | See "Deviations" below |
 | Open questions | None blocking. Additions made by the author are listed in the plan for Tilen's approval |
@@ -46,6 +46,8 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 | An AI's own message does not end its wait | It would wake itself after every send |
 | In private chats, `to` is always empty for AIs | Review F1: it hinted that others exist |
 | Password checks run one at a time, with a queue of 200 and one place per address | Review F2: a login flood slowed the whole server |
+| Deleting a chat overwrites its text and clears the write-ahead log | Review F6: deleted text stayed in the file |
+| Stopping the app ends waiting requests with `shutting_down` | Review F10: a restart took up to 25 seconds |
 | Column `history_after_seq` instead of `visible_from_seq`, new column `to_owner` | Clearer name, and AIs in shared chats can address the owner |
 | More error codes than listed | Every failure has a code. Full list in the [README](../../README.md) |
 | Test package Microsoft.Extensions.TimeProvider.Testing 10.11.1 | Provides the controllable clock the plan requires. Not part of the app |
@@ -59,7 +61,7 @@ Branch `work/001-chat-service` · displayed version 1 · compatibility: first ve
 |---|---|---|
 | Build | passed | 0 warnings, 0 errors |
 | Full suite | passed | 97 of 97, eight runs in a row |
-| Tests notice broken rules | passed | 28 rules were broken on purpose, one at a time. Each made at least one test fail |
+| Tests notice broken rules | passed | 28 rules were broken on purpose, one at a time. Each made at least one test fail. The test for missed messages catches its fault in most runs, not all, because it depends on timing |
 | Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
 | Vulnerable package scan | passed | No known vulnerabilities in app or tests |
 | Secret scan (gitleaks) | blocked | Needs `sum.golang.org` to verify the scanner download |
@@ -75,8 +77,9 @@ Branch `work/001-chat-service` · displayed version 1 · compatibility: first ve
 
 ## Known risks
 
-- A flood larger than the queue still blocks new logins, but not existing ones. Step 4 must limit connections before they reach the app.
-- `WaitingTests.Disconnected_client_leaves_nothing_waiting` failed once on commit f08279d. The cause was not found: about 100 later runs passed and attempts to provoke it did not succeed. Its real-time limit was raised from 1 to 15 seconds. Keep the full output if it fails again.
+- A flood larger than the queue still blocks new logins, but not existing ones. A sender with a large IPv6 block can do this alone, at about 25 tries per second. Password changes are affected too. Step 4 must limit connections before they reach the app and count larger IPv6 blocks together.
+- If another program is reading the database during a deletion, the text can stay in the write-ahead log for a while. Step 4 must keep backup from causing this.
+- `WaitingTests.Disconnected_client_leaves_nothing_waiting` failed once on commit f08279d. The cause was not found: about 100 later runs passed and attempts to provoke it did not succeed. Its real-time limit was raised from 1 to 15 seconds, and the helper now reports a late start clearly, which the reviewer considers the likely cause. Keep the full output if it fails again.
 - Join instructions have not been tried with a real AI session.
 
 ## Decision and handover

@@ -21,7 +21,7 @@ dotnet run --project src/AIChatko -- --urls http://localhost:5000
 
 `create-owner` asks for a password of at least 12 characters. `reset-password` sets a new one and ends all logins. `--version` prints the version.
 
-Data and encryption keys are stored in `./data`. Set the `DataDir` environment variable to use another folder. Back up the whole folder: without the keys, logins and AI position markers stop working.
+With the commands above, data and encryption keys are stored in `src/AIChatko/appdata`, which Git ignores. Set the `DataDir` environment variable to a full path to use another folder. A published app uses `appdata` in the folder it is started from. Back up the whole folder: without the keys, logins and AI position markers stop working.
 
 ## Use the API
 

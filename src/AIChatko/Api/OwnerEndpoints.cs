@@ -61,6 +61,7 @@ public static class OwnerEndpoints
 
     private static async Task<string> CheckPassword(HttpContext context, OwnerAccount account, LoginThrottle throttle, string? name, string? password)
     {
+        if (!OwnerAccount.Plausible(name ?? "", password ?? "")) throw new ChatException("login_invalid");
         var address = LoginThrottle.Key(context.Connection.RemoteIpAddress);
         if (throttle.Blocked(address) is { } early) throw Slowed(early); // no place in the queue for blocked addresses
         using var check = await throttle.StartCheck(address, context.RequestAborted) ?? throw new ChatException("login_busy", 1);

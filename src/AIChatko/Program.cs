@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
-var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "data");
+var dataDir = Path.GetFullPath(builder.Configuration["DataDir"] ?? "appdata");
 
 if (Commands.TryRun(args, Console.In, Console.Out, OpenDatabase) is { } exitCode) return exitCode;
 
