@@ -5,7 +5,7 @@ public enum ChatMode { Shared, Private }
 public enum Product { ClaudeApp, ChatGptApp, ClaudeCode, Codex, Ollama, Other }
 
 /// <summary>An AI whose invite has been checked.</summary>
-public record Caller(long ParticipantId, long ChatId, string Name, ChatMode Mode, Product Product);
+public record Caller(long ParticipantId, long ChatId, string Name, ChatMode Mode, Product Product, long Generation = 0);
 
 public record NewMessage(string SendId, string Text, string? To);
 

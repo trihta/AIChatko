@@ -308,23 +308,24 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     // ---- Shared helpers ----
 
     /// <summary>
-    /// An invite can end between the first check and now, for example during a wait. Only the AI's ID is taken from
+    /// An invite can end between the first check and now, for example during a wait. Only the AI's ID and credential generation are taken from
     /// the caller: chat, mode and product are loaded again, so a wrong caller record cannot open another chat.
     /// </summary>
     private (Caller Caller, DateTimeOffset ExpiresAt) RequireActive(SqliteConnection db, Caller caller) =>
         db.Query("""
-            SELECT p.id, p.chat_id, p.name, c.mode, p.product, p.expires_at
+            SELECT p.id, p.chat_id, p.name, c.mode, p.product, ifnull(g.generation, 0), p.expires_at
             FROM participant p JOIN chat c ON c.id = p.chat_id
-            WHERE p.id = $me AND p.revoked_at IS NULL AND p.expires_at > $now
+            LEFT JOIN invite_generation g ON g.participant_id = p.id
+            WHERE p.id = $me AND ifnull(g.generation, 0) = $generation AND p.revoked_at IS NULL AND p.expires_at > $now
             """,
-            r => ((Caller, DateTimeOffset)?)(InviteService.ReadCaller(r), Time(r.GetInt64(5))),
-            ("$me", caller.ParticipantId), ("$now", Now())).SingleOrDefault() ?? throw new ChatException("invite_invalid");
+            r => ((Caller, DateTimeOffset)?)(InviteService.ReadCaller(r), Time(r.GetInt64(6))),
+            ("$me", caller.ParticipantId), ("$generation", caller.Generation), ("$now", Now())).SingleOrDefault() ?? throw new ChatException("invite_invalid");
 
     private static (string, object?)[] Scope(Caller caller) =>
         [("$chat", caller.ChatId), ("$me", caller.ParticipantId), ("$private", caller.Mode == ChatMode.Private ? 1 : 0)];
 
     private static Row ReadMessage(SqliteDataReader r) => new(r.GetInt64(0),
-        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), Time(r.GetInt64(5))),
+        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), Time(r.GetInt64(6))),
         r.IsDBNull(6) ? null : r.GetInt64(6));
 
     private static OwnerMessageView ForOwner(Row row) =>

@@ -14,6 +14,7 @@ public static class OwnerEndpoints
     private record PasswordRequest(string? Current, string? New);
     private record PauseRequest([property: System.Text.Json.Serialization.JsonRequired] int? PauseAfter);
     private record ChatRequest(string? Title, ChatMode? Mode);
+    private record RenewRequest(int? Days);
     private record InviteRequest(string? Name, Product? Product, int? Days, bool? SeeHistory);
 
     public static void MapOwner(this WebApplication app)
@@ -56,6 +57,11 @@ public static class OwnerEndpoints
             var lifetime = request.Days is { } days ? TimeSpan.FromDays(Math.Clamp(days, 0, 1000)) : (TimeSpan?)null;
             var invite = invites.Create(id, request.Name ?? "", request.Product ?? Product.Other, lifetime, request.SeeHistory ?? true);
             return new { Id = invite.ParticipantId, Link = $"{context.Request.Address()}/i/{invite.Secret}", invite.ExpiresAt };
+        });
+        owner.MapPost("/invites/{id:long}/renew", (long id, RenewRequest request, HttpContext context, InviteService invites) =>
+        {
+            var invite = invites.Renew(id, request.Days);
+            return new { Id = id, Link = $"{context.Request.Address()}/i/{invite.Secret}", invite.ExpiresAt };
         });
         owner.MapDelete("/invites/{id:long}", (long id, InviteService invites) => Done(() => invites.Revoke(id)));
 

@@ -56,3 +56,8 @@ CREATE TABLE IF NOT EXISTS chat_pause (
     chat_id INTEGER PRIMARY KEY REFERENCES chat(id) ON DELETE CASCADE,
     amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 500)
 );
+
+CREATE TABLE IF NOT EXISTS invite_generation (
+    participant_id INTEGER PRIMARY KEY REFERENCES participant(id) ON DELETE CASCADE,
+    generation INTEGER NOT NULL
+);
