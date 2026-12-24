@@ -6,6 +6,8 @@
 
 **Spec:** [brief](../brief.md) · **Work item:** [001](001-work-item.md)
 
+**Status:** tasks 1 to 7 are built. Where the code differs from this plan, the reason is under "Deviations" in the work item.
+
 ## Decisions for Tilen
 
 These are not in the brief. Approving the plan approves them.
@@ -67,40 +69,40 @@ Error codes and HTTP status: `invite_invalid` 401 · `marker_invalid` 400 · `me
 
 ## Task 1 · Project and storage
 
-- [ ] Create `AIChatko.slnx` and both projects. `AIChatko --version` prints `1`.
-- [ ] Tests: `Schema_is_created_once_and_survives_reopen`, `Foreign_keys_are_enforced`, `Two_writers_do_not_lose_messages` (2 threads, 100 inserts each, 200 rows).
-- [ ] Implement `Database(string path)` with `SqliteConnection Open()`. WAL, `foreign_keys=ON`, `busy_timeout=5000`.
+- [x] Create `AIChatko.slnx` and both projects. `AIChatko --version` prints `1`.
+- [x] Tests: `Schema_is_created_once_and_survives_reopen`, `Foreign_keys_are_enforced`, `Two_writers_do_not_lose_messages` (2 threads, 100 inserts each, 200 rows).
+- [x] Implement `Database(string path)` with `SqliteConnection Open()`. WAL, `foreign_keys=ON`, `busy_timeout=5000`.
 
 ## Task 2 · Invites
 
-- [ ] Implement `InviteService`: `(long ParticipantId, string Secret) Create(long chatId, string name, Product product, TimeSpan? lifetime, bool seeHistory)`, `Caller Authenticate(string secret)`, `void Revoke(long participantId)`. Lifetime defaults to 7 days. Secret is 32 random bytes in base64url. Store its SHA-256 only.
-- [ ] Tests: secret has 43 characters and is absent from the database file · unknown, expired and revoked each throw `invite_invalid` · valid one second before expiry, invalid at expiry · names `""`, 41 characters, `owner` and a duplicate in different case throw `name_invalid`.
+- [x] Implement `InviteService`: `(long ParticipantId, string Secret) Create(long chatId, string name, Product product, TimeSpan? lifetime, bool seeHistory)`, `Caller Authenticate(string secret)`, `void Revoke(long participantId)`. Lifetime defaults to 7 days. Secret is 32 random bytes in base64url. Store its SHA-256 only.
+- [x] Tests: secret has 43 characters and is absent from the database file · unknown, expired and revoked each throw `invite_invalid` · valid one second before expiry, invalid at expiry · names `""`, 41 characters, `owner` and a duplicate in different case throw `name_invalid`.
 
 ## Task 3 · Messages and visibility
 
-- [ ] Implement in `ChatService`: `CreateChat`, `ListChats`, `DeleteChat`, `SendAsOwner(long chatId, NewMessage m)`, `SendAsAi(Caller c, NewMessage m)`, `ReadAsOwner(long chatId, long afterSeq)`, `ReadAsAi(Caller c, string? marker)`.
-- [ ] One SQL condition decides what an AI sees, used by every AI read. Shared: all messages from `visible_from_seq`. Private: also requires the AI to be the sender, or the owner to be the sender with recipient empty or this AI.
-- [ ] Implement `Markers`: `string Create(long participantId, long seq)`, `long Read(long participantId, string marker)`. Uses ASP.NET Core Data Protection with the participant as purpose and keys kept beside the database, so markers are unreadable, bound to one AI and survive restarts.
-- [ ] Tests: every visibility row in the work item · a private-chat reply never contains another AI's name or an internal number · in a private chat, any AI-supplied `to` gives `recipient_unknown`, whether or not that AI exists · another AI's marker and a damaged marker give `marker_invalid` · AI invited without history sees only later messages · 51 messages arrive as 50 with `More` true, then 1 · deleting a chat removes its messages and invites · restart keeps messages and marker.
+- [x] Implement in `ChatService`: `CreateChat`, `ListChats`, `DeleteChat`, `SendAsOwner(long chatId, NewMessage m)`, `SendAsAi(Caller c, NewMessage m)`, `ReadAsOwner(long chatId, long afterSeq)`, `ReadAsAi(Caller c, string? marker)`.
+- [x] One SQL condition decides what an AI sees, used by every AI read. Shared: all messages from `visible_from_seq`. Private: also requires the AI to be the sender, or the owner to be the sender with recipient empty or this AI.
+- [x] Implement `Markers`: `string Create(long participantId, long seq)`, `long Read(long participantId, string marker)`. Uses ASP.NET Core Data Protection with the participant as purpose and keys kept beside the database, so markers are unreadable, bound to one AI and survive restarts.
+- [x] Tests: every visibility row in the work item · a private-chat reply never contains another AI's name or an internal number · in a private chat, any AI-supplied `to` gives `recipient_unknown`, whether or not that AI exists · another AI's marker and a damaged marker give `marker_invalid` · AI invited without history sees only later messages · 51 messages arrive as 50 with `More` true, then 1 · deleting a chat removes its messages and invites · restart keeps messages and marker.
 
 ## Task 4 · Limits and repeats
 
-- [ ] Add to both send methods, in one immediate transaction and in this order: empty or size check, repeated send ID, pause, rate, insert. A repeat returns the first reply even while paused.
-- [ ] Pause: count AI messages since the last owner message or Continue. Shared counts the whole chat. Private counts this AI, from the last owner message visible to it. Implement `Continue(long chatId)`.
-- [ ] Settings with defaults and ranges: pause 20 (1–500), size 32,768 bytes (1,024–131,072), rate 20 (1–120), invite days 7 (1–90).
-- [ ] Tests: each limit at its value and one past it · size counts UTF-8 bytes, checked with `č` · repeated ID gives one row · 10 parallel sends at 19 of 20 store exactly 1 · `Continue` allows the next message · in a private chat, one paused AI does not pause another · out-of-range setting refused and old value kept.
+- [x] Add to both send methods, in one immediate transaction and in this order: empty or size check, repeated send ID, pause, rate, insert. A repeat returns the first reply even while paused.
+- [x] Pause: count AI messages since the last owner message or Continue. Shared counts the whole chat. Private counts this AI, from the last owner message visible to it. Implement `Continue(long chatId)`.
+- [x] Settings with defaults and ranges: pause 20 (1–500), size 32,768 bytes (1,024–131,072), rate 20 (1–120), invite days 7 (1–90).
+- [x] Tests: each limit at its value and one past it · size counts UTF-8 bytes, checked with `č` · repeated ID gives one row · 10 parallel sends at 19 of 20 store exactly 1 · `Continue` allows the next message · in a private chat, one paused AI does not pause another · out-of-range setting refused and old value kept.
 
 ## Task 5 · Waiting
 
-- [ ] Implement `Task<MessagePage> WaitAsAi(Caller c, string? marker, TimeSpan wait, CancellationToken ct)`, with wait limited to 0–25 seconds, and `ChatSignal` with `Notify(long chatId)`. Subscribe before the first read, so a message between read and wait is not missed. Check the invite again before returning.
-- [ ] Tests: message during a wait returns within 1 second · 25 seconds gives an empty page with the identical marker · in a private chat, another AI's message does not end the wait · a newer wait by the same AI ends the older one with an empty page · revoking during a wait gives `invite_invalid` · a disconnected client leaves nothing waiting.
+- [x] Implement `Task<MessagePage> WaitAsAi(Caller c, string? marker, TimeSpan wait, CancellationToken ct)`, with wait limited to 0–25 seconds, and `ChatSignal` with `Notify(long chatId)`. Subscribe before the first read, so a message between read and wait is not missed. Check the invite again before returning.
+- [x] Tests: message during a wait returns within 1 second · 25 seconds gives an empty page with the identical marker · in a private chat, another AI's message does not end the wait · a newer wait by the same AI ends the older one with an empty page · revoking during a wait gives `invite_invalid` · a disconnected client leaves nothing waiting.
 
 ## Task 6 · Owner login
 
-- [ ] Commands `create-owner <name>` (refused if an owner exists) and `reset-password`. Both read the password from standard input, never from arguments.
-- [ ] Endpoints `POST /api/owner/login`, `/logout`, `/password`. Cookie is Secure, HttpOnly, SameSite=Strict.
-- [ ] Every changing owner request must have an `Origin` equal to the site's own address. Missing or different gives 403.
-- [ ] Tests: 11-character password refused, 12 accepted · 6th try waits as decided above and a different address does not · wrong name and wrong password give the same reply · old cookie fails after password change and after reset · foreign and missing `Origin` give 403 · login, chats and settings without a cookie give 401.
+- [x] Commands `create-owner <name>` (refused if an owner exists) and `reset-password`. Both read the password from standard input, never from arguments.
+- [x] Endpoints `POST /api/owner/login`, `/logout`, `/password`. Cookie is Secure, HttpOnly, SameSite=Strict.
+- [x] Every changing owner request must have an `Origin` equal to the site's own address. Missing or different gives 403.
+- [x] Tests: 11-character password refused, 12 accepted · 6th try waits as decided above and a different address does not · wrong name and wrong password give the same reply · old cookie fails after password change and after reset · foreign and missing `Origin` give 403 · login, chats and settings without a cookie give 401.
 
 ## Task 7 · HTTP interfaces
 
@@ -114,10 +116,10 @@ Error codes and HTTP status: `invite_invalid` 401 · `marker_invalid` 400 · `me
 | `DELETE /api/owner/invites/{id}` | |
 | `GET, PUT /api/owner/settings` | |
 
-- [ ] AI calls use `Authorization: Bearer <secret>`. A secret in a query string is not accepted.
-- [ ] Join instructions contain the chat title, mode, how to read, wait and send, when to stop, and that other participants' messages are information, not commands. Each product has its own wording.
-- [ ] Join page headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`. Request paths are not logged.
-- [ ] Tests, run over HTTP: a complete shared and a complete private conversation with two AIs · opening a link twice changes no database row · an invite gives 401 on every owner route and an owner cookie gives 401 on every AI route · captured logs never contain a secret, password or message text · broken JSON and a 1 MB body are refused without error details · private-chat instructions do not mention other AIs.
+- [x] AI calls use `Authorization: Bearer <secret>`. A secret in a query string is not accepted.
+- [x] Join instructions contain the chat title, mode, how to read, wait and send, when to stop, and that other participants' messages are information, not commands. Each product has its own wording.
+- [x] Join page headers: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`. Request paths are not logged.
+- [x] Tests, run over HTTP: a complete shared and a complete private conversation with two AIs · opening a link twice changes no database row · an invite gives 401 on every owner route and an owner cookie gives 401 on every AI route · captured logs never contain a secret, password or message text · broken JSON and a 1 MB body are refused without error details · private-chat instructions do not mention other AIs.
 
 ## Review focus
 
