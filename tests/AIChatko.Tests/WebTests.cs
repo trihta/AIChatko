@@ -37,6 +37,9 @@ public class WebTests : IDisposable
         Assert.Equal(0, await Estimate());
         await b.Client.PostAsJsonAsync(Messages, Send("private\0reply")).Json();
         await a.Client.PostAsJsonAsync(Messages, Send("\0" + new string('x', 4000))).Json();
+        var stored = (await owner.GetAsync(path + "/messages?after=0").Json()).GetProperty("messages");
+        Assert.Equal(4001, stored[2].Text("text").Length);
+        Assert.Equal(13, stored[1].Text("text").Length);
         Assert.Equal(1001, await Estimate());
         await owner.PostAsJsonAsync(path + "/messages", Send("😀\0a", "Atlas")).Json();
         Assert.Equal(1001, await Estimate());

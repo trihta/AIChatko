@@ -23,7 +23,8 @@ public class LiveBrowserTests
         var ai = invites.Authenticate(invites.Create(id, "Atlas", Product.Other, null, true).Secret);
         using var driver = await Playwright.CreateAsync();
         await using var browser = await driver.Chromium.LaunchAsync(new() { Channel = "chrome" });
-        var page = await browser.NewPageAsync();
+        await using var context = await browser.NewContextAsync();
+        var page = await context.NewPageAsync();
         var unexpected = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.PageError += (_, _) => unexpected.Enqueue("page error");
         page.Request += (_, request) =>
