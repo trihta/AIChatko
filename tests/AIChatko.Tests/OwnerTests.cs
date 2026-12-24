@@ -102,4 +102,34 @@ public class OwnerTests : IDisposable
         });
         Assert.True(Time("nobody") > Time("tilen") / 4);
     }
+
+    [Fact]
+    public async Task Password_checks_queue_in_order_with_one_place_per_address()
+    {
+        var throttle = new LoginThrottle(bed.Clock);
+        var running = await throttle.StartCheck("first", default);
+        Assert.Null(await throttle.StartCheck("first", default));
+        var queued = Enumerable.Range(1, LoginThrottle.MaxQueue - 1).Select(i => throttle.StartCheck($"a{i}", default)).ToList();
+        Assert.Null(await throttle.StartCheck("one too many", default));
+        running!.Dispose();
+        foreach (var place in queued)
+        {
+            Assert.True(queued.Count(q => q.IsCompleted) <= queued.IndexOf(place) + 1);
+            (await place.WaitAsync(TimeSpan.FromSeconds(15)))!.Dispose();
+        }
+        using var again = await throttle.StartCheck("first", default);
+        Assert.NotNull(again);
+    }
+
+    [Fact]
+    public async Task Leaving_the_queue_frees_the_place()
+    {
+        var throttle = new LoginThrottle(bed.Clock);
+        using var running = await throttle.StartCheck("first", default);
+        using var cancel = new CancellationTokenSource();
+        var place = throttle.StartCheck("second", cancel.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => place);
+        Assert.False(throttle.StartCheck("second", default).IsCompleted);
+    }
 }

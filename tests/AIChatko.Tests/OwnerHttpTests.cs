@@ -96,21 +96,21 @@ public class OwnerHttpTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_one_password_is_checked_at_a_time()
+    public async Task Login_waits_its_turn_while_another_password_is_checked()
     {
         var owner = await app.LoggedIn();
         var throttle = (AIChatko.Owner.LoginThrottle)app.Services.GetService(typeof(AIChatko.Owner.LoginThrottle))!;
-        using (throttle.TryStartCheck())
-        {
-            for (var i = 0; i < 10; i++)
-            {
-                var busy = await app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(TestApp.Password));
-                Assert.Equal("login_busy", (await busy.Json(HttpStatusCode.TooManyRequests)).Text("error"));
-                Assert.NotNull(busy.Headers.RetryAfter);
-            }
-            await owner.GetAsync("/api/owner/chats").Json();
-        }
-        await app.LoggedIn(); // refused tries were not counted against the address
+        var running = await throttle.StartCheck("attacker", default);
+        var login = app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(TestApp.Password));
+        await Task.Delay(200);
+        Assert.False(login.IsCompleted);
+        var second = await app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(TestApp.Password));
+        Assert.Equal("login_busy", (await second.Json(HttpStatusCode.TooManyRequests)).Text("error"));
+        Assert.NotNull(second.Headers.RetryAfter);
+        await owner.GetAsync("/api/owner/chats").Json();
+        running!.Dispose();
+        await login.Json();
+        await app.LoggedIn();
     }
 
     [Fact]
