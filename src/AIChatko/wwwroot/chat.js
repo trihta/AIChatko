@@ -8,10 +8,12 @@ const chat = () => '/chats/' + selected
 const draft = () => drafts.get(selected)
 const option = (title, value) => new Option(title,value)
 
-let leaving = false
+let leaving = false, watchdog, lastBeat
+let cycle = 0
 function leave() {
     if (leaving) return
     leaving = true
+    clearTimeout(watchdog)
     clearTimeout(retryTimer)
     source?.close()
     drafts.clear()
@@ -38,16 +40,21 @@ function action(fn) {
     }
 }
 async function request(path, method = 'GET', body) {
-    const response = await fetch('/api/owner' + path, {
-        method, cache:'no-store', redirect:'error',
-        headers:body ? {'Content-Type':'application/json'} : {},
-        body:body ? JSON.stringify(body) : undefined
-    })
-    const text = await response.text()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15000)
+    let response, text
+    try {
+        response = await fetch('/api/owner' + path, {
+            method, cache:'no-store', redirect:'error', signal:controller.signal,
+            headers:body ? {'Content-Type':'application/json'} : {},
+            body:body ? JSON.stringify(body) : undefined
+        })
+        if (response.status === 401 && source) leave()
+        text = await response.text()
+    } finally { clearTimeout(timeout) }
     if (leaving) throw new Error('Session ended')
     const result = text ? JSON.parse(text) : {}
     if (!response.ok) {
-        if (response.status === 401 && source && result.error === 'login_required') leave()
         const delay = Number(response.headers.get('Retry-After'))
         throw Object.assign(new Error(result.error + (delay ? ' · retry in ' + delay + 's' : '')),
             {status:response.status, delay})
@@ -113,7 +120,7 @@ function drawDetails(data) {
         : 'Private · Each AI sees only its replies and your messages to it or everyone.'
     $('options').disabled = $('invite').disabled = false
     $('options').textContent = 'Chat options · Pause at ' + data.pauseAfter + (data.inherited ? ' (default)' : '')
-    const paused = people.filter(p => p.streak >= data.pauseAfter)
+    const paused = people.filter(p => p.active && p.streak >= data.pauseAfter)
     $('paused').hidden = !paused.length
     $('reason').textContent = (shared ? 'AI replies' : paused.map(p => p.name).join(', ')) + ' paused · limit ' + data.pauseAfter
     $('resume').textContent = shared ? 'Continue' : 'Continue all'
@@ -140,10 +147,10 @@ function bottom() {
     $('messages').scrollTop = $('messages').scrollHeight
     $('jump').hidden = true
 }
-async function reconcile() {
+async function reconcile(token) {
     const before = selected
     const chats = await request('/chats')
-    if (before !== selected) return
+    if (token !== cycle || before !== selected) return
     const list = $('list')
     const existing = new Map([...list.children].map(item => [item.dataset.id, item]))
     // Titles and modes are immutable. New chats precede existing chats.
@@ -154,7 +161,10 @@ async function reconcile() {
             item = node('button', c.title)
             item.dataset.id = key
             item.append(node('small', c.mode))
-            item.onclick = () => select(c.id)
+            item.onclick = () => {
+                select(c.id)
+                recover()
+            }
             list.prepend(item)
         }
         item.classList.toggle('chosen', selected === c.id)
@@ -172,7 +182,7 @@ async function reconcile() {
     if (!selected) return
     const id = selected
     const data = await request(chat())
-    if (id !== selected) return
+    if (token !== cycle || id !== selected) return
     drawDetails(data)
     await timeline.sync()
 }
@@ -272,6 +282,9 @@ function historyWindow() {
     older.onclick = action(() => navigate('before'))
     newer.onclick = action(() => navigate('after'))
     jump.onclick = action(() => newer.hidden ? bottom() : navigate('latest'))
+    log.addEventListener('scroll', () => {
+        if (newer.hidden && nearEnd()) jump.hidden = true
+    })
     return {reset, sync}
 }
 const timeline = historyWindow()
@@ -280,6 +293,8 @@ let retryTimer = null, retryDelay = initialDelay
 
 function retry() {
     if (leaving || retryTimer !== null) return
+    cycle++
+    clearTimeout(watchdog)
     // Stop native EventSource retries so stream and read failures share one clock.
     source?.close()
     $('live').textContent = 'Reconnecting…'
@@ -295,9 +310,11 @@ async function refresh() {
     try {
         while (pending && retryTimer === null) {
             pending = false
-            await reconcile()
+            const token = cycle
+            try { await reconcile(token) }
+            catch (e) { if (cycle === token) throw e }
         }
-        if (!leaving && source?.readyState === EventSource.OPEN) {
+        if (!leaving && retryTimer === null && source?.readyState === EventSource.OPEN) {
             retryDelay = initialDelay
             $('live').textContent = 'Live'
         }
@@ -310,17 +327,39 @@ function connect() {
     clearTimeout(retryTimer)
     retryTimer = null
     source?.close()
+    const token = ++cycle
+    $('live').textContent = 'Reconnecting…'
     const stream = new EventSource('/api/owner/events')
     source = stream
-    stream.onmessage = () => { if (source === stream) refresh() }
-    stream.onerror = () => { if (source === stream) retry() }
+    function activity() {
+        if (cycle !== token || leaving) return
+        lastBeat = Date.now()
+        clearTimeout(watchdog)
+        watchdog = setTimeout(() => { if (cycle === token) retry() }, 30000)
+    }
+    activity() // Also bound the initial connection attempt.
+    stream.addEventListener?.('heartbeat', activity)
+    stream.onmessage = () => {
+        if (cycle !== token) return
+        activity()
+        refresh()
+    }
+    stream.onerror = () => { if (cycle === token) retry() }
     refresh()
+}
+function recover() {
+    if (leaving) return
+    if (retryTimer !== null || Date.now() - lastBeat >= 30000) connect()
+    else refresh()
 }
 function start() {
     $('login').hidden = true
     $('workspace').hidden = false
     connect()
     window.addEventListener('online', connect)
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) recover()
+    })
     window.addEventListener('pageshow', event => { if (event.persisted) leave() })
     setInterval(() => {
         if (details?.participants.some(p => p.active && Date.parse(p.expiresAt) <= Date.now())) refresh()
@@ -348,6 +387,7 @@ $('draft').oninput = $('to').onchange = () => {
     $('send').textContent = 'Send'
 }
 $('composer').onsubmit = action(async () => {
+    if (retryTimer !== null) recover()
     const item = draft()
     item.key ||= crypto.randomUUID()
     const key = item.key
@@ -358,7 +398,7 @@ $('composer').onsubmit = action(async () => {
             item.key = null
             if (item === draft()) { $('draft').value = ''; $('send').textContent = 'Send' }
         }
-        refresh()
+        recover()
     } catch(e) {
         if (item === draft() && item.key === key) $('send').textContent = 'Retry'
         throw e
@@ -368,6 +408,12 @@ $('composer').onsubmit = action(async () => {
 $('menu').onclick = () => openDrawer('sidebar', 'menu')
 $('people').onclick = () => openDrawer('panel', 'people')
 $('closePanel').onclick = $('closeMenu').onclick = dismiss
+document.addEventListener('click', event => {
+    if (!opener || event.target.closest('.drawer, dialog') || document.querySelector('dialog[open]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    dismiss()
+}, true)
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) dismiss()
 })

@@ -21,7 +21,7 @@ internal static class OwnerEvents
             {
                 if (sync) changed = signal.OwnerChanged;
                 if (!account.SessionValid(token)) return;
-                await context.Response.WriteAsync(sync ? "data: sync\n\n" : ": heartbeat\n\n", stop.Token);
+                await context.Response.WriteAsync(sync ? "data: sync\n\n" : "event: heartbeat\ndata:\n\n", stop.Token);
                 await context.Response.Body.FlushAsync(stop.Token);
                 try
                 {
