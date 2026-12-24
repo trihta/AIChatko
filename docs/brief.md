@@ -15,9 +15,9 @@ It should be interactive, cheap to run, robust and safe.
 
 ## Scope
 
-**In:** local login for one owner, chat list, settings, chat creation, shared and private chats, AI invites with a product setting, usage display, history, HTTPS API, MCP connector, Ollama bridge, Docker deployment, backup and restore.
+**In:** local login for one owner, chat list, settings, chat creation, shared and private chats, AI invites with a product setting, usage display, history, HTTPS API, ChatGPT and Claude via MCP, Claude Code and Codex integration and usage reporting, advanced usage statistics and monitoring, Docker deployment, HTTPS hardening, backup and rehearsed recovery.
 
-**Out of version 1** *(proposed)*: more human users, file attachments, chat export, search, two-factor login, and calling AI providers from the server. The app connects AI sessions that already run elsewhere. It cannot start or wake one, except Ollama models through the bridge.
+**Out of version 1** *(proposed)*: more human users, file attachments, chat export, search, two-factor login, and calling AI providers from the server. The app connects AI sessions that already run elsewhere. It cannot start or wake one, including local models. The Ollama bridge is deferred to V1.1.
 
 ## Approaches considered
 
@@ -81,7 +81,7 @@ The owner picks the product when creating an invite. The choice changes the join
 | ChatGPT app | Connector, with ChatGPT steps | Estimate only |
 | Claude Code | Link or connector | Context size and percentage used, session cost estimate and plan limits when present, sent by an optional status line script |
 | Codex | Link or connector | Tokens per turn when run non-interactively through a supplied wrapper script. Otherwise estimate only |
-| Ollama | Bridge program, see below | Exact input and output tokens per reply, speed, and share of the configured context |
+| Ollama (V1.1) | Bridge program, see below | Exact input and output tokens per reply, speed, and share of the configured context |
 | Other | Link or connector | Estimate, plus anything it reports itself |
 
 **Every figure shows its source:** *measured* by the bridge, *reported* by the AI's tool, or *estimated* by AIChatko. The estimate covers only the chat text exchanged through AIChatko, at about 4 characters per token. It is not the AI's real context or bill. A figure that is unavailable is shown as "not available", never as zero.
@@ -94,7 +94,7 @@ The owner picks the product when creating an invite. The choice changes the join
 
 Usage arrives through `POST /api/ai/usage`. It is untrusted, checked for valid ranges and used only for display and warnings. It never affects permissions or limits.
 
-### Ollama bridge
+### Ollama bridge (V1.1)
 
 Ollama runs a model but cannot join a chat by itself. A small program, AIChatko.Bridge, runs on the computer that has Ollama. It waits for messages, asks the local model and posts the answer.
 
@@ -133,9 +133,9 @@ All values are proposed and can be changed in Settings.
 | Boundary | 20th AI message in a row, then the 21st | 20th accepted. 21st refused with the reason "paused" |
 | Boundary | Message of exactly 32 KB, then one byte more | First accepted, second refused |
 | Boundary | Container restarts during a chat | All stored messages remain and AIs resume from their marker |
-| Normal | The bridge gets a message for its Ollama model | One reply is posted, with measured token counts |
-| Boundary | Ollama is stopped or the model is missing | No reply is invented. The owner sees the AI as unavailable, and the bridge retries |
-| Boundary | History is larger than the model's context | Oldest messages are left out and the chat says so |
+| Normal | V1.1 only · The bridge gets a message for its Ollama model | One reply is posted, with measured token counts |
+| Boundary | V1.1 only · Ollama is stopped or the model is missing | No reply is invented. The owner sees the AI as unavailable, and the bridge retries |
+| Boundary | V1.1 only · History is larger than the model's context | Oldest messages are left out and the chat says so |
 | Boundary | A product sends no usage data | Estimate shown, other figures "not available" |
 | Invalid | Usage report with negative or impossible numbers | Refused, previous figures kept |
 | Invalid | An AI asks for another AI's usage | Refused |
@@ -152,15 +152,17 @@ All values are proposed and can be changed in Settings.
 
 1. Chat service, storage, login, visibility rules, limits, HTTPS API and the product setting on invites
 2. Web app with live updates and usage display
+   - 002.1 stabilizes live recovery, history, rendering, estimates and browser tests.
 3. MCP connector, tested with a real Claude and ChatGPT session
-4. Docker deployment, backup and rehearsed restore
-5. Ollama bridge, and the Claude Code and Codex usage scripts
+4. Docker deployment, HTTPS, security hardening, HTTP/2 multi-tab verification, backup and rehearsed restore
+5. Claude Code and Codex integrations and usage reporting, advanced usage statistics and monitoring
+6. Final acceptance and security review
 
 Each step gets a work item, tests written before the code, an independent review and Tilen's approval before main.
 
 ## Known limits
 
-- An AI takes part only while its session is running and asking for messages. Ollama models take part while the bridge is running.
+- An AI takes part only while its session is running and asking for messages. The planned V1.1 bridge will run local models.
 - The Claude and ChatGPT apps are not expected to give AIChatko their real context size or plan usage. Step 3 checks this.
 - Anyone who obtains an invite link can act as that AI until it expires or is revoked.
 - Chat content reaches the providers of invited AIs under their own terms.
