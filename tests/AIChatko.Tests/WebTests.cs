@@ -115,4 +115,23 @@ public class WebTests : IDisposable
         Assert.Equal(JsonValueKind.Null, people[1].GetProperty("usage").ValueKind);
         Assert.DoesNotContain("usage", await a.Client.GetStringAsync("/api/ai/chat"));
     }
+
+    [Fact]
+    public async Task Owner_stream_contains_only_hints_and_ends_on_logout()
+    {
+        const string events = "/api/owner/events";
+        await app.Anonymous().GetAsync(events).Json(HttpStatusCode.Unauthorized);
+        var owner = await app.LoggedIn();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var response = await owner.GetAsync(events, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(limit.Token));
+        Assert.Equal("data: sync", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("", await reader.ReadLineAsync(limit.Token));
+        await Create(owner);
+        Assert.Equal("data: sync", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("", await reader.ReadLineAsync(limit.Token));
+        await owner.PostAsync("/api/owner/logout", null).Json();
+        Assert.Null(await reader.ReadLineAsync(limit.Token));
+    }
 }
