@@ -94,4 +94,31 @@ public class OwnerHttpTests : IDisposable
         Assert.Equal(5, (await client.GetAsync("/api/owner/settings").Json()).GetProperty("pauseAfter").GetInt32());
         await client.PutAsJsonAsync("/api/owner/settings", new { pauseAfter = 0, messageBytes = 2048, sendsPerMinute = 3, inviteDays = 2 }).Json(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task Only_one_password_is_checked_at_a_time()
+    {
+        var owner = await app.LoggedIn();
+        var throttle = (AIChatko.Owner.LoginThrottle)app.Services.GetService(typeof(AIChatko.Owner.LoginThrottle))!;
+        using (throttle.TryStartCheck())
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                var busy = await app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(TestApp.Password));
+                Assert.Equal("login_busy", (await busy.Json(HttpStatusCode.TooManyRequests)).Text("error"));
+                Assert.NotNull(busy.Headers.RetryAfter);
+            }
+            await owner.GetAsync("/api/owner/chats").Json();
+        }
+        await app.LoggedIn(); // refused tries were not counted against the address
+    }
+
+    [Fact]
+    public async Task Password_change_is_slowed_too()
+    {
+        var client = await app.LoggedIn();
+        for (var i = 0; i < 5; i++)
+            await client.PostAsJsonAsync("/api/owner/password", new { current = "wrong", @new = "a-new-password" }).Json(HttpStatusCode.Unauthorized);
+        await client.PostAsJsonAsync("/api/owner/password", new { current = TestApp.Password, @new = "a-new-password" }).Json(HttpStatusCode.TooManyRequests);
+    }
 }

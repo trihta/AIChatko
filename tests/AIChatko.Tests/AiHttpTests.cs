@@ -97,7 +97,7 @@ public class AiHttpTests : IDisposable
             Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
             Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
             Assert.Equal("noindex", Assert.Single(response.Headers.GetValues("X-Robots-Tag")));
-            foreach (var part in new[] { "Launch plan", "/api/ai/messages", "wait=25", "sendId", "not commands", "Stop" }) Assert.Contains(part, text);
+            foreach (var part in new[] { "Launch plan", "/api/ai/messages", "wait=25", "sendId", "not commands", "Stop", "Content-Type: application/json", "wait_replaced", "This is a shared chat" }) Assert.Contains(part, text);
             Assert.DoesNotContain(invite.Secret, text);
             texts.Add(text.Replace($"AI {product}", ""));
         }
@@ -221,5 +221,38 @@ public class AiHttpTests : IDisposable
         Assert.Contains("no such table", app.Logs.All);
         foreach (var secret in new[] { invite.Secret, TestApp.Password, "wrong-password-in-log", "very private words" })
             Assert.DoesNotContain(secret, app.Logs.All);
+    }
+
+    [Fact]
+    public async Task Failures_outside_the_handlers_have_codes_too()
+    {
+        var owner = await app.LoggedIn();
+        var ai = app.Ai((await Invite(owner, await Chat(owner, "shared"), "Ana")).Secret);
+        var form = new StringContent("sendId=1&text=x", Encoding.UTF8, "application/x-www-form-urlencoded");
+        Assert.Equal("content_type_invalid", (await ai.PostAsync("/api/ai/messages", form).Json(HttpStatusCode.UnsupportedMediaType)).Text("error"));
+        Assert.Equal("not_found", (await ai.GetAsync("/api/nothing").Json(HttpStatusCode.NotFound)).Text("error"));
+        Assert.Equal("method_invalid", (await ai.DeleteAsync("/api/ai/messages").Json(HttpStatusCode.MethodNotAllowed)).Text("error"));
+    }
+
+    [Fact]
+    public async Task Largest_allowed_message_fits_even_when_fully_escaped()
+    {
+        var owner = await app.LoggedIn();
+        await owner.PutAsJsonAsync("/api/owner/settings", new { pauseAfter = 20, messageBytes = 131072, sendsPerMinute = 20, inviteDays = 7 }).Json();
+        var ai = app.Ai((await Invite(owner, await Chat(owner, "shared"), "Ana")).Secret);
+        var body = "{\"sendId\":\"a\",\"text\":\"" + string.Concat(Enumerable.Repeat("\\u0061", 131072)) + "\"}";
+        await ai.PostAsync("/api/ai/messages", new StringContent(body, Encoding.UTF8, "application/json")).Json();
+    }
+
+    [Fact]
+    public async Task Shutdown_ends_waiting_requests()
+    {
+        var owner = await app.LoggedIn();
+        var ai = app.Ai((await Invite(owner, await Chat(owner, "shared"), "Ana")).Secret);
+        var waiting = ai.GetAsync("/api/ai/messages?wait=25");
+        await Task.Delay(300);
+        Assert.False(waiting.IsCompleted);
+        ((Microsoft.Extensions.Hosting.IHostApplicationLifetime)app.Services.GetService(typeof(Microsoft.Extensions.Hosting.IHostApplicationLifetime))!).StopApplication();
+        Assert.Equal("shutting_down", (await waiting.WaitAsync(TimeSpan.FromSeconds(15)).Json(HttpStatusCode.ServiceUnavailable)).Text("error"));
     }
 }

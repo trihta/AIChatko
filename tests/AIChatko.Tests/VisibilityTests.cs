@@ -144,7 +144,43 @@ public class VisibilityTests : IDisposable
     [Fact]
     public void Titles_are_checked()
     {
-        foreach (var title in new[] { "", "  ", new string('x', 101) })
+        foreach (var title in new[] { "", "  ", new string('x', 101), "a\nb", "a\u2028b" })
             Assert.Equal("title_invalid", Code(() => bed.Chats.CreateChat(title, ChatMode.Shared)));
+    }
+
+    [Fact]
+    public void Private_chat_does_not_show_whether_a_message_went_to_one_or_all()
+    {
+        var chat = bed.Chats.CreateChat("P", ChatMode.Private);
+        var a = bed.Invite(chat, "Ana");
+        bed.Invite(chat, "Bor");
+        bed.Chats.SendAsOwner(chat, Msg("all"));
+        bed.Chats.SendAsOwner(chat, Msg("one", "Ana"));
+        Assert.All(bed.Chats.ReadAsAi(a, null).Messages, m => Assert.Null(m.To));
+        Assert.Equal([null, "Ana"], bed.Chats.ReadAsOwner(chat, 0).Messages.Select(m => m.To));
+    }
+
+    [Fact]
+    public void Private_chat_description_names_no_other_ai()
+    {
+        var chat = bed.Chats.CreateChat("P", ChatMode.Private);
+        var a = bed.Invite(chat, "Ana");
+        bed.Invite(chat, "Bor");
+        Assert.Empty(bed.Chats.DescribeForAi(a).OtherAis);
+    }
+
+    [Fact]
+    public void Deleted_text_is_gone_from_the_files()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        for (var i = 0; i < 50; i++) bed.Chats.SendAsOwner(chat, Msg($"forget-me {i} " + new string('x', 5000)));
+        bed.Chats.DeleteChat(chat);
+        foreach (var file in Directory.GetFiles(bed.Dir.Path))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            Assert.DoesNotContain("forget-me", System.Text.Encoding.Latin1.GetString(copy.ToArray()));
+        }
     }
 }

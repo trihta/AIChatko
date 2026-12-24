@@ -142,4 +142,26 @@ public class LimitTests : IDisposable
         bed.Restart();
         Assert.Equal(changed, bed.Settings.Get());
     }
+
+    [Fact]
+    public void Repeat_is_recognized_after_the_size_limit_was_lowered()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var a = bed.Invite(chat, "A");
+        var message = Msg(new string('x', 5000), sendId: "big");
+        var first = bed.Chats.SendAsAi(a, message);
+        bed.Settings.Save(bed.Settings.Get() with { MessageBytes = 1024 });
+        Assert.Equal(first, bed.Chats.SendAsAi(a, message));
+    }
+
+    [Fact]
+    public void Repeat_with_another_recipient_is_refused()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        bed.Invite(chat, "Ana");
+        bed.Invite(chat, "Bor");
+        bed.Chats.SendAsOwner(chat, Msg("x", "Ana", "id"));
+        foreach (var to in new[] { "Bor", "Owner", null })
+            Assert.Equal("send_id_reused", Code(() => bed.Chats.SendAsOwner(chat, Msg("x", to, "id"))));
+    }
 }

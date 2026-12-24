@@ -79,4 +79,27 @@ public class OwnerTests : IDisposable
         Assert.Equal(Key("10.0.0.1"), Key("::ffff:10.0.0.1"));
         Assert.NotEqual(Key("10.0.0.1"), Key("10.0.0.2"));
     }
+
+    [Fact]
+    public void Address_table_cannot_grow_without_limit()
+    {
+        var throttle = new LoginThrottle(bed.Clock);
+        for (var i = 0; i < LoginThrottle.MaxAddresses + 500; i++) throttle.TryBegin($"a{i}");
+        Assert.Equal(LoginThrottle.MaxAddresses, throttle.Count);
+    }
+
+    [Fact]
+    public void Wrong_name_takes_about_as_long_as_a_wrong_password()
+    {
+        var account = new OwnerAccount(bed.Db);
+        account.Create("tilen", "twelve-chars");
+        account.Verify("nobody", "wrong-password");
+        double Time(string name) => Enumerable.Range(0, 5).Min(_ =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            account.Verify(name, "wrong-password");
+            return watch.Elapsed.TotalMilliseconds;
+        });
+        Assert.True(Time("nobody") > Time("tilen") / 4);
+    }
 }

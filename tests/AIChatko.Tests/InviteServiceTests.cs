@@ -62,7 +62,7 @@ public class InviteServiceTests : IDisposable
     {
         bed.Invite(chat, new string('x', 40));
         bed.Invite(chat, "Ana");
-        foreach (var name in new[] { "", "   ", new string('y', 41), "owner", "ANA", "a\nb" })
+        foreach (var name in new[] { "", "   ", new string('y', 41), "owner", "a\nb", "Own\u200Ber", "a\u202Eb", "a\u2028b" })
             Assert.Equal("name_invalid", Code(() => bed.Invite(chat, name)));
     }
 
@@ -85,4 +85,20 @@ public class InviteServiceTests : IDisposable
     [InlineData(91)]
     public void Lifetime_outside_1_to_90_days_is_refused(int days) =>
         Assert.Equal("setting_invalid", Code(() => bed.Invites.Create(chat, "A", Product.Other, TimeSpan.FromDays(days), true)));
+
+    [Fact]
+    public void Used_name_has_its_own_code_even_after_revoking()
+    {
+        var ana = bed.Invite(chat, "Ana");
+        Assert.Equal("name_taken", Code(() => bed.Invite(chat, "ANA")));
+        bed.Invites.Revoke(ana.ParticipantId);
+        Assert.Equal("name_taken", Code(() => bed.Invite(chat, "ANA")));
+    }
+
+    [Fact]
+    public void Default_lifetime_follows_the_setting()
+    {
+        bed.Settings.Save(bed.Settings.Get() with { InviteDays = 2 });
+        Assert.Equal(bed.Clock.GetUtcNow() + TimeSpan.FromDays(2), bed.Invites.Create(chat, "A", Product.Other, null, true).ExpiresAt);
+    }
 }

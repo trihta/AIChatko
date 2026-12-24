@@ -83,9 +83,7 @@ public class WaitingTests : IDisposable
         var marker = bed.Chats.ReadAsAi(a, null).Marker;
         var older = await StartWait(a, marker);
         var newer = await StartWait(a, marker);
-        var page = await Soon(older);
-        Assert.Empty(page.Messages);
-        Assert.Equal(marker, page.Marker);
+        Assert.Equal("wait_replaced", (await Assert.ThrowsAsync<ChatException>(() => Soon(older))).Code);
         Assert.False(newer.IsCompleted);
         bed.Chats.SendAsOwner(chat, Msg("hi"));
         Assert.Single((await Soon(newer)).Messages);
@@ -119,5 +117,54 @@ public class WaitingTests : IDisposable
     {
         var a = bed.Invite(bed.Chats.CreateChat("S", ChatMode.Shared), "A");
         Assert.Empty((await Soon(bed.Chats.WaitAsAi(a, null, TimeSpan.Zero, default))).Messages);
+    }
+
+    [Fact]
+    public async Task Message_from_another_ai_ends_a_shared_wait()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        Caller a = bed.Invite(chat, "A"), b = bed.Invite(chat, "B");
+        var wait = await StartWait(a, null);
+        bed.Chats.SendAsAi(b, Msg("from B"));
+        Assert.Equal("from B", Assert.Single((await Soon(wait)).Messages).Text);
+    }
+
+    [Fact]
+    public async Task Invite_that_expires_during_a_wait_is_refused()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var a = bed.Invite(chat, "A");
+        bed.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromSeconds(5));
+        var wait = await StartWait(a, null);
+        bed.Clock.Advance(TimeSpan.FromSeconds(6));
+        bed.Chats.SendAsOwner(chat, Msg("too late"));
+        Assert.Equal("invite_invalid", (await Assert.ThrowsAsync<ChatException>(() => Soon(wait))).Code);
+        Assert.Equal("invite_invalid", Code(() => bed.Chats.SendAsAi(a, Msg("x"))));
+    }
+
+    [Fact]
+    public async Task Deleting_the_chat_ends_the_wait()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var wait = await StartWait(bed.Invite(chat, "A"), null);
+        bed.Chats.DeleteChat(chat);
+        Assert.Equal("invite_invalid", (await Assert.ThrowsAsync<ChatException>(() => Soon(wait))).Code);
+    }
+
+    [Fact]
+    public async Task Message_that_arrives_as_the_wait_starts_is_not_missed()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var a = bed.Invite(chat, "A");
+        var marker = bed.Chats.ReadAsAi(a, null).Marker;
+        for (var i = 0; i < 300; i++)
+        {
+            var wait = Task.Run(() => bed.Chats.WaitAsAi(a, marker, Full, default));
+            Thread.SpinWait(i * 200 % 20000);
+            bed.Chats.SendAsOwner(chat, Msg($"{i}"));
+            var page = await Soon(wait); // the clock stands still, so a missed wake-up would never end
+            Assert.Equal($"{i}", Assert.Single(page.Messages).Text);
+            marker = page.Marker;
+        }
     }
 }
