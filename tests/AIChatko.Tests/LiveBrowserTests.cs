@@ -78,4 +78,50 @@ public class LiveBrowserTests
             await Assertions.Expect(page.Locator(trigger)).ToBeFocusedAsync();
         }
     });
+
+    [Fact]
+    public Task Outage_has_one_bounded_retry_schedule() => Run(async (page, _, _, _) =>
+    {
+        // Simulate simultaneous stream and HTTP failures. Advance only page retry timers,
+        // leaving Playwright and the server clock alone. Count calls at the fetch boundary.
+        var attempts = await page.EvaluateAsync<int[]>("""
+            async () => {
+                let now = 0, serial = 0
+                const jobs = new Map(), requests = []
+                const original = { fetch, EventSource, setTimeout, clearTimeout }
+                window.setTimeout = (fn, delay) => {
+                    jobs.set(++serial, { fn, at: now + delay })
+                    return serial
+                }
+                window.clearTimeout = id => jobs.delete(id)
+                window.fetch = async path => {
+                    if (path === '/api/owner/chats') requests.push(now)
+                    throw new TypeError('simulated outage')
+                }
+                window.EventSource = class {
+                    static CLOSED = 2
+                    readyState = 2
+                    constructor() { queueMicrotask(() => this.onerror?.()) }
+                    close() {}
+                }
+                try {
+                    window.dispatchEvent(new Event('online'))
+                    for (let i = 0; i < 100; ++i) {
+                        await new Promise(resolve => original.setTimeout.call(window, resolve, 0))
+                        const next = [...jobs].sort((a,b) => a[1].at - b[1].at)[0]
+                        if (!next || next[1].at > 91000) break
+                        jobs.delete(next[0])
+                        now = next[1].at
+                        next[1].fn()
+                    }
+                    return requests
+                } finally {
+                    Object.assign(window, original)
+                    window.dispatchEvent(new Event('online'))
+                }
+            }
+            """);
+        Assert.Equal(new[] { 0, 2000, 6000, 14000, 30000, 60000, 90000 }, attempts);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+    }
 }
