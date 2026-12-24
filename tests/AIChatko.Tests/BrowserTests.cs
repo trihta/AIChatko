@@ -41,9 +41,11 @@ public class BrowserTests
         await page.ClickAsync("#invite");
         await page.FillAsync("#name", "Atlas");
         await page.ClickAsync("#issue");
+        await page.WaitForSelectorAsync("#ready[open]");
         var link = await page.InputValueAsync("#link");
         var ai = server.Services.GetRequiredService<InviteService>().Authenticate(link.Split('/').Last());
         await page.ClickAsync("#done");
+        await page.WaitForFunctionAsync("document.getElementById('link').value === ''");
         await page.SelectOptionAsync("#to", "Atlas");
         await page.FillAsync("#draft", "Question");
         await page.ClickAsync("#send");
@@ -59,6 +61,14 @@ public class BrowserTests
         await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
         await page.GetByText("Batch 200", new() { Exact = true }).WaitForAsync();
         Assert.Equal(203, await page.Locator("#messages article").CountAsync());
+        await page.ClickAsync("#participants button");
+        await page.ClickAsync("#agree");
+        await page.GetByText("Renew link", new() { Exact = true }).ClickAsync();
+        await page.ClickAsync("#issue");
+        await page.WaitForSelectorAsync("#ready[open]");
+        Assert.NotEqual(link, await page.InputValueAsync("#link"));
+        await page.ClickAsync("#done");
+        await page.FillAsync("#draft", "Unsent");
         await page.SetViewportSizeAsync(375, 740);
         await page.ClickAsync("#people");
         await page.ClickAsync("#options");
@@ -71,6 +81,13 @@ public class BrowserTests
         await page.ClickAsync("#settings");
         Assert.Contains("Version 1", await page.InnerTextAsync("dialog[open]"));
         Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("Escape");
+        Assert.Equal("Unsent", await page.InputValueAsync("#draft"));
+        await page.ClickAsync("#menu");
+        await page.ClickAsync("#logout");
+        await page.WaitForSelectorAsync("#username");
+        Assert.Equal(0, await page.Locator("#messages article").CountAsync());
         Assert.Empty(unexpected);
     }
 }

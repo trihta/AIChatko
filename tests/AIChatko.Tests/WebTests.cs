@@ -148,4 +148,30 @@ public class WebTests : IDisposable
         bed.Restart();
         Assert.Equal(17, bed.Chats.GetChat(id).PauseAfter);
     }
+
+    [Fact]
+    public async Task Initial_limit_origin_lifetime_and_snapshot_bounds()
+    {
+        var owner = await app.LoggedIn();
+        await owner.PostAsJsonAsync(Chats, new { title = "Rejected", mode = "shared", pauseAfter = 0 }).Json(HttpStatusCode.BadRequest);
+        Assert.Equal(0, app.Rows("SELECT count(*) FROM chat"));
+        var result = await owner.PostAsJsonAsync(Chats, new { title = "Review", mode = "private", pauseAfter = 11 }).Json();
+        var path = Chats + "/" + result.GetProperty("id").GetInt64();
+        Assert.Equal(11, (await owner.GetAsync(path).Json()).GetProperty("pauseAfter").GetInt32());
+        var a = await Invite(owner, path);
+        var url = "/api/owner/invites/" + a.Id;
+        await owner.DeleteAsync(url).Json();
+        owner.DefaultRequestHeaders.Remove("Origin");
+        owner.DefaultRequestHeaders.Add("Origin", "https://foreign.invalid");
+        await owner.PostAsJsonAsync(url + "/renew", new { days = 1 }).Json(HttpStatusCode.Forbidden);
+        await owner.PutAsJsonAsync(path + "/pause", new { pauseAfter = 10 }).Json(HttpStatusCode.Forbidden);
+        var b = await Invite(await app.LoggedIn(), path, "Other");
+        const string endpoint = "/api/ai/usage";
+        await b.Client.PostAsJsonAsync(endpoint, new { extra = new string('x', 4096) }).Json(HttpStatusCode.RequestEntityTooLarge);
+        await b.Client.PostAsJsonAsync(endpoint, new { inputTokens = 0 }).Json();
+        await b.Client.PostAsJsonAsync(endpoint, new { inputTokens = 1 }).Json(HttpStatusCode.TooManyRequests);
+        app.Clock.Advance(TimeSpan.FromSeconds(1));
+        await b.Client.PostAsJsonAsync(endpoint, new { inputTokens = 1 }).Json();
+        await owner.GetAsync("/api/owner/version").Json();
+    }
 }
