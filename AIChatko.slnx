@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/AIChatko/AIChatko.csproj" />
+  <Project Path="tests/AIChatko.Tests/AIChatko.Tests.csproj" />
+</Solution>
