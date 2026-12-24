@@ -12,7 +12,11 @@ public class WaitingTests : IDisposable
     private async Task<Task<MessagePage>> StartWait(Caller ai, string? marker, CancellationToken ct = default, TimeSpan? wait = null)
     {
         var task = Task.Run(() => bed.Chats.WaitAsAi(ai, marker, wait ?? Full, ct));
-        for (var i = 0; bed.Signal.Waiting == 0 && !task.IsCompleted && i < 200; i++) await Task.Delay(10);
+        for (var i = 0; bed.Signal.Waiting == 0 && !task.IsCompleted; i++)
+        {
+            Assert.True(i < 1500, "The wait did not start within 15 seconds.");
+            await Task.Delay(10);
+        }
         await Task.Delay(50);
         return task;
     }

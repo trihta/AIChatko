@@ -114,6 +114,28 @@ public class OwnerHttpTests : IDisposable
     }
 
     [Fact]
+    public async Task Blocked_address_gets_no_place_in_the_queue()
+    {
+        var client = app.Anonymous();
+        for (var i = 0; i < 5; i++) await client.PostAsJsonAsync("/api/owner/login", Login("wrong")).Json(HttpStatusCode.Unauthorized);
+        var throttle = (AIChatko.Owner.LoginThrottle)app.Services.GetService(typeof(AIChatko.Owner.LoginThrottle))!;
+        using var running = await throttle.StartCheck("someone else", default);
+        var reply = await client.PostAsJsonAsync("/api/owner/login", Login("wrong")).WaitAsync(TimeSpan.FromSeconds(10)).Json(HttpStatusCode.TooManyRequests);
+        Assert.Equal("login_slowed", reply.Text("error"));
+    }
+
+    [Theory]
+    [InlineData(41, 12)]
+    [InlineData(5, 257)]
+    public async Task Oversized_login_is_refused_before_queueing(int name, int password)
+    {
+        var throttle = (AIChatko.Owner.LoginThrottle)app.Services.GetService(typeof(AIChatko.Owner.LoginThrottle))!;
+        using var running = await throttle.StartCheck("someone else", default);
+        await app.Anonymous().PostAsJsonAsync("/api/owner/login", Login(new string('p', password), new string('n', name)))
+            .WaitAsync(TimeSpan.FromSeconds(10)).Json(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task Password_change_is_slowed_too()
     {
         var client = await app.LoggedIn();

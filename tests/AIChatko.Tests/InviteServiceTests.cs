@@ -62,7 +62,7 @@ public class InviteServiceTests : IDisposable
     {
         bed.Invite(chat, new string('x', 40));
         bed.Invite(chat, "Ana");
-        foreach (var name in new[] { "", "   ", new string('y', 41), "owner", "a\nb", "Own\u200Ber", "a\u202Eb", "a\u2028b" })
+        foreach (var name in new[] { "", "   ", new string('y', 41), "owner", "a\nb", "Own\u200Ber", "a\u202Eb", "a\u2028b", "Ana\U000E0042", "Ana\u3164" })
             Assert.Equal("name_invalid", Code(() => bed.Invite(chat, name)));
     }
 
