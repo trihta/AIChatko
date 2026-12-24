@@ -41,7 +41,20 @@ public sealed partial class ChatService
 
     private static ParticipantView WithUsage(SqliteConnection db, ParticipantView person, Caller scope)
     {
-        var characters = db.Scalar($"SELECT sum(length(m.text)) FROM message m WHERE {VisibleToAi}", Scope(scope));
+        // SQLite length(TEXT) stops at NUL. Keep the native path for ordinary text.
+        // For embedded zeros each UTF-8 scalar has exactly one non-continuation byte.
+        db.CreateFunction<byte[], int>("scalar_count", static bytes =>
+        {
+            var count = 0;
+            foreach (var b in bytes)
+                if ((b & 0xC0) != 0x80) count++;
+            return count;
+        }, isDeterministic: true);
+        var characters = db.Scalar($"""
+            SELECT sum(CASE WHEN instr(CAST(m.text AS BLOB), x'00') > 0
+                THEN scalar_count(CAST(m.text AS BLOB)) ELSE length(m.text) END)
+            FROM message m WHERE {VisibleToAi}
+            """, Scope(scope));
         var last = db.Query("SELECT reported_at,payload FROM usage_report WHERE participant_id=$id",
             r => new { At = Time(r.GetInt64(0)), Data = JsonSerializer.Deserialize<UsageReport>(r.GetString(1)) },
             ("$id", person.Id)).SingleOrDefault();
