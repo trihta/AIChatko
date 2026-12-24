@@ -325,7 +325,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         [("$chat", caller.ChatId), ("$me", caller.ParticipantId), ("$private", caller.Mode == ChatMode.Private ? 1 : 0)];
 
     private static Row ReadMessage(SqliteDataReader r) => new(r.GetInt64(0),
-        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), Time(r.GetInt64(6))),
+        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), Time(r.GetInt64(5))),
         r.IsDBNull(6) ? null : r.GetInt64(6));
 
     private static OwnerMessageView ForOwner(Row row) =>
