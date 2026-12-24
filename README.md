@@ -6,7 +6,7 @@ A chat app in which one person talks with several AIs. In a **shared** chat ever
 
 - What we are building: [docs/brief.md](docs/brief.md)
 - Current work and next step: [docs/work/](docs/work/), reviews: [docs/reviews/](docs/reviews/)
-- Rules for people and AIs working here: [aeiv/entry.md](aeiv/entry.md)
+- Rules for people and AIs working here: [aeiv/entry.md](aeiv/entry.md). Gaps we found in them: [docs/aeiv-feedback.md](docs/aeiv-feedback.md)
 
 ## Run locally
 
