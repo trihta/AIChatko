@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AIChatko.Data;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 
 namespace AIChatko.Chat;
 
@@ -48,7 +49,7 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
             FROM participant p JOIN chat c ON c.id = p.chat_id
             WHERE p.secret_hash = $hash AND p.revoked_at IS NULL AND p.expires_at > $now
             """,
-            r => new Caller(r.GetInt64(0), r.GetInt64(1), r.GetString(2), (ChatMode)r.GetInt32(3), (Product)r.GetInt32(4)),
+            ReadCaller,
             ("$hash", Hash(secret)), ("$now", clock.GetUtcNow().ToUnixTimeMilliseconds()))
             .SingleOrDefault() ?? throw new ChatException("invite_invalid");
     }
@@ -62,6 +63,9 @@ public sealed class InviteService(Database database, Settings settings, ChatSign
             ("$id", participantId), ("$now", clock.GetUtcNow().ToUnixTimeMilliseconds()));
         signal.Notify(chatId);
     }
+
+    internal static Caller ReadCaller(SqliteDataReader r) =>
+        new(r.GetInt64(0), r.GetInt64(1), r.GetString(2), (ChatMode)r.GetInt32(3), (Product)r.GetInt32(4));
 
     internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

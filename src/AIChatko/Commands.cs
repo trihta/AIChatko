@@ -20,11 +20,11 @@ public static class Commands
                     output.WriteLine(Version);
                     return 0;
                 case ["create-owner", var name]:
-                    new OwnerAccount(database()).Create(name, ReadPassword(input, output));
+                    new OwnerAccount(database(), TimeProvider.System).Create(name, ReadPassword(input, output));
                     output.WriteLine("Owner created.");
                     return 0;
                 case ["reset-password"]:
-                    new OwnerAccount(database()).SetPassword(ReadPassword(input, output));
+                    new OwnerAccount(database(), TimeProvider.System).ResetPassword(ReadPassword(input, output));
                     output.WriteLine("Password changed. All logins have ended.");
                     return 0;
                 case ["create-owner" or "reset-password", ..]:

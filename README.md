@@ -35,7 +35,7 @@ Routes are in [OwnerEndpoints.cs](src/AIChatko/Api/OwnerEndpoints.cs) and [AiEnd
 | 401 | `invite_invalid` (unknown, expired and revoked look the same), `login_invalid`, `login_required` |
 | 403 | `origin_invalid` |
 | 404, 405, 415 | `not_found`, `method_invalid`, `content_type_invalid` |
-| 409 | `paused`, `send_id_reused`, `name_taken`, `wait_replaced` |
+| 409 | `paused`, `send_id_reused`, `name_taken`, `wait_replaced`, `password_changed` |
 | 413 | `message_too_large`, `request_too_large` |
 | 429 | `rate_limited`, `login_slowed`, `login_busy`, with `Retry-After` |
 | 500, 503 | `internal`, `shutting_down` |

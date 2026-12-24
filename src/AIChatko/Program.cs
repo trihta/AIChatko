@@ -42,13 +42,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-    options.ExpireTimeSpan = TimeSpan.FromDays(7);
+    options.ExpireTimeSpan = OwnerAccount.SessionLifetime;
     options.SlidingExpiration = true;
     options.Events.OnRedirectToLogin = context => Errors.Write(context.HttpContext, StatusCodes.Status401Unauthorized, "login_required");
     options.Events.OnValidatePrincipal = context =>
     {
-        var stamp = context.Principal?.FindFirst(OwnerEndpoints.StampClaim)?.Value;
-        if (stamp is null || !context.HttpContext.RequestServices.GetRequiredService<OwnerAccount>().IsCurrent(stamp)) context.RejectPrincipal();
+        var session = context.Principal?.FindFirst(OwnerEndpoints.SessionClaim)?.Value;
+        if (session is null || !context.HttpContext.RequestServices.GetRequiredService<OwnerAccount>().TouchSession(session)) context.RejectPrincipal();
         return Task.CompletedTask;
     };
 });

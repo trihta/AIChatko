@@ -195,4 +195,15 @@ public class WaitingTests : IDisposable
         bed.Clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("invite_invalid", (await Assert.ThrowsAsync<ChatException>(() => Soon(wait))).Code);
     }
+
+    [Fact]
+    public async Task Message_sent_after_revoking_is_never_delivered_even_if_a_read_is_under_way()
+    {
+        var chat = bed.Chats.CreateChat("S", ChatMode.Shared);
+        var a = bed.Invite(chat, "A");
+        bed.Chats.SendAsOwner(chat, Msg("before"));
+        bed.DuringNextRead = () => { bed.Invites.Revoke(a.ParticipantId); bed.Chats.SendAsOwner(chat, Msg("after")); };
+        Assert.Equal("before", Assert.Single((await Soon(bed.Chats.WaitAsAi(a, null, Full, default))).Messages).Text);
+        Assert.Equal("invite_invalid", Code(() => bed.Chats.ReadAsAi(a, null)));
+    }
 }

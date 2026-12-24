@@ -65,7 +65,7 @@ public static class Errors
         "invite_invalid" or "login_invalid" => StatusCodes.Status401Unauthorized,
         "origin_invalid" => StatusCodes.Status403Forbidden,
         "not_found" => StatusCodes.Status404NotFound,
-        "paused" or "send_id_reused" or "name_taken" or "wait_replaced" => StatusCodes.Status409Conflict,
+        "paused" or "send_id_reused" or "name_taken" or "password_changed" or "wait_replaced" => StatusCodes.Status409Conflict,
         "message_too_large" or "request_too_large" => StatusCodes.Status413PayloadTooLarge,
         "rate_limited" or "login_slowed" or "login_busy" => StatusCodes.Status429TooManyRequests,
         "shutting_down" => StatusCodes.Status503ServiceUnavailable,

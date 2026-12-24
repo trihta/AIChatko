@@ -5,6 +5,12 @@ CREATE TABLE IF NOT EXISTS owner (
     security_stamp TEXT NOT NULL
 );
 
+-- One row per login, so logging out ends exactly that login, including copies of its cookie.
+CREATE TABLE IF NOT EXISTS owner_session (
+    token_hash BLOB PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS chat (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,

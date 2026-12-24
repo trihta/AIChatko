@@ -8,7 +8,7 @@ namespace AIChatko.Api;
 
 public static class OwnerEndpoints
 {
-    public const string StampClaim = "stamp";
+    public const string SessionClaim = "session";
 
     private record LoginRequest(string? Name, string? Password);
     private record PasswordRequest(string? Current, string? New);
@@ -23,16 +23,17 @@ public static class OwnerEndpoints
         open.MapPost("/login", async (LoginRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
             await SignIn(context, account, await CheckPassword(context, account, throttle, request.Name, request.Password)));
 
-        owner.MapPost("/logout", async (HttpContext context) =>
+        owner.MapPost("/logout", async (HttpContext context, OwnerAccount account) =>
         {
+            account.EndSession(context.User.FindFirstValue(SessionClaim)!);
             await context.SignOutAsync();
             return Results.Ok();
         });
 
         owner.MapPost("/password", async (PasswordRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
         {
-            await CheckPassword(context, account, throttle, account.Name, request.Current);
-            return await SignIn(context, account, account.SetPassword(request.New ?? ""));
+            var stamp = await CheckPassword(context, account, throttle, account.Name, request.Current);
+            return await SignIn(context, account, account.ChangePassword(stamp, request.New ?? ""));
         });
 
         owner.MapGet("/chats", (ChatService chats) => chats.ListChats());
@@ -75,7 +76,7 @@ public static class OwnerEndpoints
 
     private static async Task<IResult> SignIn(HttpContext context, OwnerAccount account, string stamp)
     {
-        var identity = new ClaimsIdentity([new(ClaimTypes.Name, account.Name), new(StampClaim, stamp)],
+        var identity = new ClaimsIdentity([new(ClaimTypes.Name, account.Name), new(SessionClaim, account.StartSession(stamp))],
             CookieAuthenticationDefaults.AuthenticationScheme);
         await context.SignInAsync(new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = true });
         return Results.Ok();

@@ -19,7 +19,7 @@ public class OwnerTests : IDisposable
         Assert.Equal(1, Run("elevenchars\n", "create-owner", "tilen").Exit);
         Assert.Equal(0, Run("twelve-chars\n", "create-owner", "tilen").Exit);
         Assert.Equal(1, Run("another-password\n", "create-owner", "mallory").Exit);
-        var account = new OwnerAccount(bed.Db);
+        var account = new OwnerAccount(bed.Db, bed.Clock);
         Assert.NotNull(account.Verify("tilen", "twelve-chars"));
         Assert.NotNull(account.Verify("TILEN", "twelve-chars"));
         Assert.Null(account.Verify("tilen", "wrong-password"));
@@ -38,11 +38,12 @@ public class OwnerTests : IDisposable
     {
         Assert.Equal(1, Run("new-password-1\n", "reset-password").Exit);
         Run("twelve-chars\n", "create-owner", "tilen");
-        var account = new OwnerAccount(bed.Db);
+        var account = new OwnerAccount(bed.Db, bed.Clock);
         var stamp = account.Verify("tilen", "twelve-chars")!;
-        Assert.True(account.IsCurrent(stamp));
+        var session = account.StartSession(stamp);
+        Assert.True(account.TouchSession(session));
         Assert.Equal(0, Run("new-password-1\n", "reset-password").Exit);
-        Assert.False(account.IsCurrent(stamp));
+        Assert.False(account.TouchSession(session));
         Assert.Null(account.Verify("tilen", "twelve-chars"));
         Assert.NotNull(account.Verify("tilen", "new-password-1"));
     }
@@ -91,7 +92,7 @@ public class OwnerTests : IDisposable
     [Fact]
     public void Wrong_name_takes_about_as_long_as_a_wrong_password()
     {
-        var account = new OwnerAccount(bed.Db);
+        var account = new OwnerAccount(bed.Db, bed.Clock);
         account.Create("tilen", "twelve-chars");
         account.Verify("nobody", "wrong-password");
         double Time(string name) => Enumerable.Range(0, 5).Min(_ =>
@@ -131,5 +132,35 @@ public class OwnerTests : IDisposable
         cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => place);
         Assert.False(throttle.StartCheck("second", default).IsCompleted);
+    }
+
+    [Fact]
+    public void Password_changed_meanwhile_is_not_overwritten()
+    {
+        var account = new OwnerAccount(bed.Db, bed.Clock);
+        account.Create("tilen", "twelve-chars");
+        var stamp = account.Verify("tilen", "twelve-chars")!;
+        account.ResetPassword("set-by-the-reset");
+        Assert.Equal("password_changed", TestBed.Code(() => account.ChangePassword(stamp, "set-by-a-stale-request")));
+        Assert.Equal("password_changed", TestBed.Code(() => account.StartSession(stamp)));
+        Assert.NotNull(account.Verify("tilen", "set-by-the-reset"));
+        using var db = bed.Db.Open();
+        Assert.Equal(0, AIChatko.Data.SqliteExtensions.Scalar(db, "SELECT count(*) FROM owner_session"));
+    }
+
+    [Fact]
+    public void Sessions_end_one_by_one_and_only_a_hash_is_stored()
+    {
+        var account = new OwnerAccount(bed.Db, bed.Clock);
+        account.Create("tilen", "twelve-chars");
+        var stamp = account.Verify("tilen", "twelve-chars")!;
+        string phone = account.StartSession(stamp), computer = account.StartSession(stamp);
+        using (var db = bed.Db.Open())
+            Assert.DoesNotContain(phone, AIChatko.Data.SqliteExtensions.Query(db, "SELECT hex(token_hash) FROM owner_session", r => r.GetString(0)));
+        account.EndSession(phone);
+        Assert.False(account.TouchSession(phone));
+        Assert.True(account.TouchSession(computer));
+        bed.Clock.Advance(OwnerAccount.SessionLifetime);
+        Assert.False(account.TouchSession(computer));
     }
 }

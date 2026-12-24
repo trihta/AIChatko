@@ -161,7 +161,7 @@ public class LimitTests : IDisposable
         bed.Invite(chat, "Ana");
         bed.Invite(chat, "Bor");
         bed.Chats.SendAsOwner(chat, Msg("x", "Ana", "id"));
-        foreach (var to in new[] { "Bor", "Owner", null })
+        foreach (var to in new[] { "Bor", null })
             Assert.Equal("send_id_reused", Code(() => bed.Chats.SendAsOwner(chat, Msg("x", to, "id"))));
     }
 }

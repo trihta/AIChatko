@@ -16,7 +16,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         AND m.seq > (SELECT history_after_seq FROM participant WHERE id = $me)
         AND ($private = 0
              OR m.sender_id = $me
-             OR (m.sender_id IS NULL AND (m.recipient_id IS NULL OR m.recipient_id = $me)))
+             OR (m.sender_id IS NULL AND m.to_owner = 0 AND (m.recipient_id IS NULL OR m.recipient_id = $me)))
         """;
 
     private const string SelectMessage = """
@@ -63,7 +63,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     public (string Title, IReadOnlyList<string> OtherAis) DescribeForAi(Caller caller)
     {
         using var db = database.Open();
-        RequireActive(db, caller);
+        caller = RequireActive(db, caller).Caller;
         var title = db.Query("SELECT title FROM chat WHERE id = $chat", r => r.GetString(0), ("$chat", caller.ChatId)).Single();
         if (caller.Mode == ChatMode.Private) return (title, []);
         return (title, db.Query("""
@@ -109,6 +109,7 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         {
             if (db.Scalar("SELECT count(*) FROM chat WHERE id = $chat", ("$chat", chatId)) == 0) throw new ChatException("not_found");
             var recipient = FindRecipient(db, chatId, message.To);
+            if (recipient is { Id: null }) throw new ChatException("recipient_unknown"); // the owner cannot write to the owner
             if (Repeat(db, chatId, null, message, recipient) is { } first) return ForOwner(first);
             RequireSize(message, limits);
             if (recipient is { Active: false }) throw new ChatException("recipient_unknown");
@@ -123,13 +124,13 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     {
         var limits = settings.Get();
         Validate(message);
-        // Same answer for every name, so a private-chat AI cannot test who else is there.
-        if (caller.Mode == ChatMode.Private && message.To is not null) throw new ChatException("recipient_unknown");
         Row row;
         using (var db = database.Open())
         using (var transaction = db.BeginTransaction())
         {
-            RequireActive(db, caller);
+            caller = RequireActive(db, caller).Caller;
+            // Same answer for every name, so a private-chat AI cannot test who else is there.
+            if (caller.Mode == ChatMode.Private && message.To is not null) throw new ChatException("recipient_unknown");
             var recipient = FindRecipient(db, caller.ChatId, message.To);
             if (Repeat(db, caller.ChatId, caller.ParticipantId, message, recipient) is { } first) return first.View;
             RequireSize(message, limits);
@@ -242,11 +243,15 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
         while (true)
         {
             var changed = waiter.Changed; // before reading, so a message arriving in between is noticed
-            var (page, news) = Read(caller, marker);
-            if (news) return page;
-            if (waiter.Superseded) throw new ChatException("wait_replaced"); // an empty page would make both sessions ask again at once
+            var (page, news, expiresAt) = Read(caller, marker);
             var left = limit - clock.GetElapsedTime(start);
-            if (left <= TimeSpan.Zero) return page;
+            if (news || left <= TimeSpan.Zero)
+                return waiter.TryFinish() ? page : throw new ChatException("wait_replaced"); // an empty page would make both ask again
+            if (waiter.Superseded) throw new ChatException("wait_replaced");
+
+            // Notice expiry when it happens. Otherwise a hidden message could reveal itself by ending the wait early.
+            var untilExpiry = expiresAt - clock.GetUtcNow();
+            if (untilExpiry < left) left = untilExpiry > TimeSpan.Zero ? untilExpiry : TimeSpan.FromMilliseconds(1);
 
             using var stopTimer = CancellationTokenSource.CreateLinkedTokenSource(ct);
             await Task.WhenAny(changed, Task.Delay(left, clock, stopTimer.Token));
@@ -256,13 +261,13 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
     }
 
     /// <summary>News is true when the page is worth ending a wait for: the AI's own messages alone are not.</summary>
-    private (MessagePage Page, bool News) Read(Caller caller, string? marker)
+    private (MessagePage Page, bool News, DateTimeOffset ExpiresAt) Read(Caller caller, string? marker)
     {
         var after = marker is null ? 0 : markers.Read(caller.ParticipantId, marker);
-        var batch = caller.Product.BatchSize();
         using var db = database.Open();
         using var transaction = db.BeginTransaction(deferred: true); // one consistent view for both statements
-        RequireActive(db, caller);
+        (caller, var expiresAt) = RequireActive(db, caller);
+        var batch = caller.Product.BatchSize();
         var rows = db.Query($"{SelectMessage} WHERE {VisibleToAi} AND m.seq > $after ORDER BY m.seq LIMIT $limit",
             ReadMessage, [.. Scope(caller), ("$after", after), ("$limit", batch + 1)]);
         var more = rows.Count > batch;
@@ -271,18 +276,23 @@ public sealed class ChatService(Database database, Settings settings, Markers ma
             : marker ?? markers.Create(caller.ParticipantId, 0);
         // In a private chat, "to" would show whether a message also went to others.
         var views = rows.ConvertAll(r => caller.Mode == ChatMode.Private ? r.View with { To = null } : r.View);
-        return (new MessagePage(views, next, more), more || rows.Any(r => r.SenderId != caller.ParticipantId));
+        return (new MessagePage(views, next, more), more || rows.Any(r => r.SenderId != caller.ParticipantId), expiresAt);
     }
 
     // ---- Shared helpers ----
 
-    /// <summary>An invite can end between the first check and now, for example during a wait.</summary>
-    private void RequireActive(SqliteConnection db, Caller caller)
-    {
-        if (db.Scalar("SELECT count(*) FROM participant WHERE id = $me AND revoked_at IS NULL AND expires_at > $now",
-                ("$me", caller.ParticipantId), ("$now", Now())) == 0)
-            throw new ChatException("invite_invalid");
-    }
+    /// <summary>
+    /// An invite can end between the first check and now, for example during a wait. Only the AI's ID is taken from
+    /// the caller: chat, mode and product are loaded again, so a wrong caller record cannot open another chat.
+    /// </summary>
+    private (Caller Caller, DateTimeOffset ExpiresAt) RequireActive(SqliteConnection db, Caller caller) =>
+        db.Query("""
+            SELECT p.id, p.chat_id, p.name, c.mode, p.product, p.expires_at
+            FROM participant p JOIN chat c ON c.id = p.chat_id
+            WHERE p.id = $me AND p.revoked_at IS NULL AND p.expires_at > $now
+            """,
+            r => ((Caller, DateTimeOffset)?)(InviteService.ReadCaller(r), Time(r.GetInt64(5))),
+            ("$me", caller.ParticipantId), ("$now", Now())).SingleOrDefault() ?? throw new ChatException("invite_invalid");
 
     private static (string, object?)[] Scope(Caller caller) =>
         [("$chat", caller.ChatId), ("$me", caller.ParticipantId), ("$private", caller.Mode == ChatMode.Private ? 1 : 0)];

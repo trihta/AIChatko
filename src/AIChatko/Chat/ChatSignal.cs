@@ -35,6 +35,17 @@ public sealed class ChatSignal
         /// <summary>Take this before reading, then await it: a change in between completes it.</summary>
         public Task Changed { get { lock (signal.gate) return changed.Task; } }
 
+        /// <summary>Claims the right to answer. False when a newer wait took over, so only one of the two delivers a page.</summary>
+        public bool TryFinish()
+        {
+            lock (signal.gate)
+            {
+                if (Superseded) return false;
+                Dispose();
+                return true;
+            }
+        }
+
         internal void Wake(bool superseded)
         {
             Superseded |= superseded;
