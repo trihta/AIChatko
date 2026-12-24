@@ -42,6 +42,30 @@ public class LiveBrowserTests
     }
 
     [Fact]
+    public Task Stalled_response_body_is_aborted() => Run(async (page, _, _, _) =>
+    {
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.fetch = async (_, options) => ({
+                    ok:true,
+                    text:() => new Promise((resolve,reject) => {
+                        window.readStarted = true
+                        options.signal?.addEventListener('abort', () => {
+                            window.aborted = true
+                            reject(new Error('timeout'))
+                        })
+                    })
+                })
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        await page.WaitForFunctionAsync("() => window.readStarted");
+        await page.Clock.FastForwardAsync(16000);
+        Assert.True(await page.EvaluateAsync<bool>("() => !!window.aborted"));
+    });
+
+    [Fact]
     public Task Large_plain_and_dense_messages_stay_literal_and_bounded() => Run(async (page, chats, ai, _) =>
     {
         var lines = "x" + new string('\n', 32767);

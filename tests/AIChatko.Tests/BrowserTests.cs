@@ -111,6 +111,7 @@ public class BrowserTests
     public Task Renewal_and_phone_settings_preserve_draft_until_logout() => LiveBrowserTests.Run(async (page, chats, ai, invites) =>
     {
         var old = invites.Create(ai.ChatId, "Birch", Product.Other, null, true);
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("roster changed"));
         await page.Locator("#participants section").Filter(new() { HasText = "Birch" }).Locator("button").ClickAsync();
         await page.ClickAsync("#agree");
         await page.GetByText("Renew link", new() { Exact = true }).ClickAsync();
@@ -144,7 +145,8 @@ public class BrowserTests
     public Task Draft_survives_switch_and_confirmed_delete_clears_two_tabs() => LiveBrowserTests.Run(async (page, chats, ai, _) =>
     {
         await page.FillAsync("#draft", "local draft");
-        chats.CreateChat("Other", ChatMode.Shared);
+        _ = chats.CreateChat("Other", ChatMode.Shared);
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("list changed"));
         await page.Locator("#list button").Filter(new() { HasText = "Other" }).ClickAsync();
         await Assertions.Expect(page.Locator("#heading")).ToHaveTextAsync("Other");
         Assert.Empty(await page.InputValueAsync("#draft"));
