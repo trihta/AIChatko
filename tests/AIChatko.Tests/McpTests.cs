@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -295,5 +298,162 @@ public class McpTests : IDisposable
         var ana = Get<InviteService>().Authenticate(Invite(chat, "Ana").Secret);
         for (var i = 0; i < 7; i++) Chats.SendAsOwner(chat, Msg(new string('x', 32_000)));
         Assert.Equal(7, Chats.ReadAsAi(ana, null).Messages.Count);
+    }
+
+    // ---- Sending ----
+
+    [Fact]
+    public async Task Sent_message_reaches_owner_and_other_ais()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        (long, string Secret) ana = Invite(chat, "Ana"), bor = Invite(chat, "Bor");
+        await using var client = await Connect();
+        var stored = await Call(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "One idea", to = "Bor" });
+        Assert.Equal(("Ana", "Bor", "One idea"), (stored.Text("from"), stored.Text("to"), stored.Text("text")));
+        Assert.Equal("One idea", Assert.Single(Chats.ReadAsOwner(chat, 0).Messages).Text);
+        Assert.Equal(["One idea"], Texts(await Call(client, "wait_for_messages", new { invite = bor.Secret, wait = 0 })));
+    }
+
+    [Fact]
+    public async Task Repeated_send_is_stored_once_across_both_interfaces()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Invite(chat, "Ana");
+        await using var client = await Connect();
+        var first = await Call(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "x" });
+        var again = await Call(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "x" });
+        var https = await app.Ai(ana.Secret).PostAsJsonAsync("/api/ai/messages", new { sendId = "1", text = "x" }).Json();
+        Assert.Equal((first.Text("id"), first.Text("id")), (again.Text("id"), https.Text("id")));
+        Assert.Single(Chats.ReadAsOwner(chat, 0).Messages);
+        var reused = await Refused(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "other" });
+        Assert.Equal("send_id_reused", reused.Text("error"));
+        Assert.Contains("new sendId", reused.Text("help"));
+    }
+
+    [Fact]
+    public async Task Pause_counts_both_interfaces_together()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared, pauseAfter: 2);
+        var ana = Invite(chat, "Ana");
+        await using var client = await Connect();
+        await app.Ai(ana.Secret).PostAsJsonAsync("/api/ai/messages", new { sendId = "1", text = "x" }).Json();
+        await Call(client, "send_message", new { invite = ana.Secret, sendId = "2", text = "x" });
+        var paused = await Refused(client, "send_message", new { invite = ana.Secret, sendId = "3", text = "x" });
+        Assert.Equal("paused", paused.Text("error"));
+        Assert.Contains("owner", paused.Text("help"));
+        Chats.SendAsOwner(chat, Msg("go on"));
+        await Call(client, "send_message", new { invite = ana.Secret, sendId = "3", text = "x" });
+    }
+
+    [Fact]
+    public async Task Rate_and_size_limits_apply()
+    {
+        Get<Settings>().Save(Settings.Defaults with { SendsPerMinute = 1 });
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        Assert.Equal("message_too_large", (await Refused(client, "send_message",
+            new { invite = ana.Secret, sendId = "0", text = new string('x', 32_769) })).Text("error"));
+        await Call(client, "send_message", new { invite = ana.Secret, sendId = "1", text = new string('x', 32_768) });
+        var limited = await Refused(client, "send_message", new { invite = ana.Secret, sendId = "2", text = "x" });
+        Assert.Equal(("rate_limited", 60), (limited.Text("error"), limited.GetProperty("retryAfterSeconds").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Private_chat_refuses_every_recipient_alike()
+    {
+        var chat = Chats.CreateChat("P", ChatMode.Private);
+        var ana = Invite(chat, "Ana");
+        Invite(chat, "Borislav");
+        await using var client = await Connect();
+        var real = await Raw(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "x", to = "Borislav" });
+        var invented = await Raw(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "x", to = "Nobody" });
+        Assert.True(real.Failed);
+        Assert.Equal(real, invented);
+        Assert.Contains("\"recipient_unknown\"", real.Text);
+        Assert.Empty(Chats.ReadAsOwner(chat, 0).Messages);
+    }
+
+    // ---- Protection ----
+
+    [Theory]
+    [InlineData("2025-06-18")]
+    [InlineData("2025-11-25")]
+    [InlineData("2026-07-28")]
+    public async Task Protocol_versions_used_by_ai_apps_work(string version)
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri("https://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
+            app.Anonymous(null), ownsHttpClient: true), new McpClientOptions { ProtocolVersion = version });
+        Assert.Equal(version, client.NegotiatedProtocolVersion);
+        Assert.Equal("Ana", (await Call(client, "join_chat", new { invite = ana.Secret })).Text("you"));
+    }
+
+    [Fact]
+    public async Task Only_the_invite_argument_gives_access()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using McpClient owner = await Connect(await app.LoggedIn()), bearer = await Connect(app.Ai(ana.Secret));
+        foreach (var client in new[] { owner, bearer })
+            Assert.Equal("invite_invalid", (await Refused(client, "join_chat", new { invite = "" })).Text("error"));
+    }
+
+    [Fact]
+    public async Task Broken_calls_are_refused_without_details()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        object[] broken = [new { }, new { invite = 5 }, new { invite = ana.Secret, wait = "soon" }];
+        foreach (var arguments in broken)
+            Assert.Equal("request_invalid", (await Refused(client, "wait_for_messages", arguments)).Text("error"));
+        await Assert.ThrowsAnyAsync<ModelContextProtocol.McpException>(() => Raw(client, "delete_chat", new { invite = ana.Secret }));
+
+        using var http = app.Anonymous(null);
+        http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+        async Task<(int, string)> Post(string body)
+        {
+            var reply = await http.PostAsync("/mcp", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            return ((int)reply.StatusCode, await reply.Content.ReadAsStringAsync());
+        }
+        var (status, text) = await Post("{ very private words");
+        Assert.InRange(status, 400, 499);
+        Assert.DoesNotContain("private words", text);
+        Assert.DoesNotContain("   at ", text);
+        Assert.Equal((413, """{"error":"request_too_large"}"""), await Post(new string('x', 1024 * 1024)));
+        Assert.Equal("Ana", (await Call(client, "join_chat", new { invite = ana.Secret })).Text("you"));
+    }
+
+    [Fact]
+    public async Task Logs_and_errors_contain_no_secrets_or_messages_even_at_the_most_detailed_level()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var detailed = app.WithWebHostBuilder(b => b.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Trace)));
+        await using var client = await Connect(detailed.CreateClient(new() { BaseAddress = new Uri("https://localhost") }));
+        await Call(client, "join_chat", new { invite = ana.Secret });
+        await Call(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "very private words" });
+        await Call(client, "wait_for_messages", new { invite = ana.Secret, wait = 0 });
+        await Refused(client, "wait_for_messages", new { invite = ana.Secret, wait = "very private words" });
+        await Refused(client, "send_message", new { invite = ana.Secret, sendId = "1", text = "other very private words" });
+        using (var db = Get<AIChatko.Data.Database>().Open())
+            AIChatko.Data.SqliteExtensions.Exec(db, "ALTER TABLE message RENAME TO broken");
+        var (failed, text) = await Raw(client, "wait_for_messages", new { invite = ana.Secret, wait = 0 });
+        Assert.True(failed);
+        Assert.Equal("""{"error":"internal"}""", text);
+        Assert.Contains("no such table", app.Logs.All);
+        Assert.DoesNotContain(ana.Secret, app.Logs.All);
+        Assert.DoesNotContain("very private words", app.Logs.All);
+    }
+
+    [Theory]
+    [InlineData(Product.ClaudeApp)]
+    [InlineData(Product.ChatGptApp)]
+    public async Task Invite_link_for_an_app_explains_the_connector(Product product)
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana", product);
+        var text = await app.Anonymous(null).GetStringAsync("/i/" + ana.Secret);
+        Assert.Contains("https://localhost/mcp", text);
+        Assert.Contains("join_chat", text);
+        Assert.DoesNotContain("cannot join", text);
+        Assert.DoesNotContain(ana.Secret, text);
     }
 }
