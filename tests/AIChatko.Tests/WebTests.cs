@@ -25,6 +25,72 @@ public class WebTests : IDisposable
     }
 
     [Fact]
+    public async Task Estimates_include_embedded_zeros_and_unicode_only_in_visible_history()
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        await owner.PostAsJsonAsync(path + "/messages", Send("excluded\0history")).Json();
+        var a = await Invite(owner, path);
+        var b = await Invite(owner, path, "Birch");
+        async Task<int> Estimate() => (await owner.GetAsync(path).Json())
+            .GetProperty("participants")[0].GetProperty("estimatedTokens").GetInt32();
+        Assert.Equal(0, await Estimate());
+        await b.Client.PostAsJsonAsync(Messages, Send("private\0reply")).Json();
+        await a.Client.PostAsJsonAsync(Messages, Send("\0" + new string('x', 4000))).Json();
+        Assert.Equal(1001, await Estimate());
+        await owner.PostAsJsonAsync(path + "/messages", Send("😀\0a", "Atlas")).Json();
+        Assert.Equal(1001, await Estimate());
+        await a.Client.PostAsJsonAsync(Messages, Send("abcd\0")).Json();
+        Assert.Equal(1003, await Estimate());
+    }
+
+    [Fact]
+    public async Task Owner_history_is_exclusive_ordered_and_bounded()
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        var url = path + "/history";
+        var a = await Invite(owner, path);
+        Assert.Empty((await owner.GetAsync(url).Json()).GetProperty("messages").EnumerateArray());
+        await a.Client.GetAsync(url).Json(HttpStatusCode.Unauthorized);
+        foreach (var bad in new[] { "0", "-1", "abc" })
+            await owner.GetAsync(url + "?before=" + bad).Json(HttpStatusCode.BadRequest);
+        var chats = app.Services.GetRequiredService<ChatService>();
+        var id = long.Parse(path.Split('/').Last(), System.Globalization.CultureInfo.InvariantCulture);
+        var other = chats.CreateChat("Other", ChatMode.Shared);
+        for (int i = 0; i < 50; i++)
+        {
+            chats.SendAsOwner(id, TestBed.Msg("row " + i));
+            chats.SendAsOwner(other, TestBed.Msg("unrelated"));
+        }
+        Assert.False((await owner.GetAsync(url).Json()).GetProperty("more").GetBoolean());
+        chats.SendAsOwner(id, TestBed.Msg("row 50"));
+        var latest = await owner.GetAsync(url).Json();
+        Assert.True(latest.GetProperty("more").GetBoolean());
+        var rows = latest.GetProperty("messages");
+        Assert.Equal(Enumerable.Range(1, 50).Select(i => "row " + i), rows.EnumerateArray().Select(m => m.Text("text")));
+        var earlier = await owner.GetAsync(url + "?before=" + rows[0].GetProperty("seq").GetInt64()).Json();
+        Assert.False(earlier.GetProperty("more").GetBoolean());
+        Assert.Equal("row 0", Assert.Single(earlier.GetProperty("messages").EnumerateArray()).Text("text"));
+        await owner.DeleteAsync(path).Json();
+        await owner.GetAsync(url).Json(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Idle_stream_has_observable_content_free_heartbeat()
+    {
+        var owner = await app.LoggedIn();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        using var response = await owner.GetAsync("/api/owner/events", HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(limit.Token));
+        Assert.Equal("data: sync", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("event: heartbeat", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("data:", await reader.ReadLineAsync(limit.Token));
+        Assert.Equal("", await reader.ReadLineAsync(limit.Token));
+    }
+
+    [Fact]
     public async Task Changing_the_limit_preserves_streak_until_continue()
     {
         var owner = await app.LoggedIn();

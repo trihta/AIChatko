@@ -42,6 +42,125 @@ public class LiveBrowserTests
     }
 
     [Fact]
+    public Task Large_plain_and_dense_messages_stay_literal_and_bounded() => Run(async (page, chats, ai, _) =>
+    {
+        var lines = "x" + new string('\n', 32767);
+        var dense = string.Concat(Enumerable.Repeat("**x** ", 800));
+        chats.SendAsAi(ai, TestBed.Msg(lines));
+        chats.SendAsAi(ai, TestBed.Msg(dense));
+        var articles = page.Locator("#messages article");
+        await Assertions.Expect(articles).ToHaveCountAsync(2);
+        Assert.True(await articles.First.Locator("*").CountAsync() < 10);
+        Assert.True(await articles.Last.Locator("*").CountAsync() <= 500);
+        Assert.EndsWith(lines, await articles.First.TextContentAsync());
+        Assert.EndsWith(dense, await articles.Last.TextContentAsync());
+        for (int i = 2; i < 20; i++) chats.SendAsAi(ai, TestBed.Msg(lines));
+        await Assertions.Expect(articles).ToHaveCountAsync(20);
+        Assert.True(await articles.Locator("*").CountAsync() < 200);
+    });
+
+    [Fact]
+    public Task Large_chat_opens_at_latest_page_and_can_go_back_and_forward() => Run(async (page, chats, ai, _) =>
+    {
+        var other = chats.CreateChat("History", ChatMode.Shared);
+        for (int i = 0; i < 205; i++) chats.SendAsOwner(other, TestBed.Msg("row " + i));
+        await page.Locator("#list button").Filter(new() { HasText = "History" }).ClickAsync();
+        await page.GetByText("row 204", new() { Exact = true }).WaitForAsync();
+        var rows = page.Locator("#messages article");
+        Assert.Equal(50, await rows.CountAsync());
+        await Assertions.Expect(rows.First).ToContainTextAsync("row 155");
+        for (int i = 0; i < 4; i++) await page.ClickAsync("#older");
+        await Assertions.Expect(rows.First).ToContainTextAsync("row 0");
+        Assert.True(await rows.CountAsync() <= 150);
+        chats.SendAsOwner(other, TestBed.Msg("fresh reply"));
+        await page.ClickAsync("#newer");
+        await Assertions.Expect(rows.First).Not.ToContainTextAsync("row 0");
+        await page.ClickAsync("#jump");
+        await Assertions.Expect(rows.Last).ToContainTextAsync("fresh reply");
+        Assert.True(await rows.CountAsync() <= 150);
+    });
+
+    [Fact]
+    public Task Silent_open_stream_expires_without_a_native_error() => Run(async (page, _, _, _) =>
+    {
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.EventSource = class {
+                    static OPEN = 1
+                    readyState = 1
+                    constructor() { queueMicrotask(() => this.onmessage?.({data:'sync'})) }
+                    addEventListener() {}
+                    close() { this.readyState = 2 }
+                }
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        await page.Clock.FastForwardAsync(31000);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…", new() { Timeout = 1200 });
+    });
+
+    [Fact]
+    public Task Selecting_chat_interrupts_backoff() => Run(async (page, chats, ai, _) =>
+    {
+        var other = chats.CreateChat("Recovered", ChatMode.Shared);
+        chats.SendAsOwner(other, TestBed.Msg("back online"));
+        var button = page.Locator("#list button").Filter(new() { HasText = "Recovered" });
+        await button.WaitForAsync();
+        await page.EvaluateAsync("""
+            () => {
+                const real = window.fetch
+                window.fetch = async () => { throw new TypeError('offline') }
+                window.restoreNetwork = () => { window.fetch = real }
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…");
+        await page.EvaluateAsync("() => window.restoreNetwork()");
+        await button.ClickAsync();
+        await Assertions.Expect(page.Locator("#messages")).ToContainTextAsync("back online", new() { Timeout = 1200 });
+    });
+
+    [Fact]
+    public Task Phone_drawer_dismisses_outside_when_empty() => Run(async (page, chats, ai, _) =>
+    {
+        chats.DeleteChat(ai.ChatId);
+        await page.Locator("#empty").WaitForAsync();
+        await page.SetViewportSizeAsync(390, 740);
+        await page.ClickAsync("#menu");
+        await page.ClickAsync("#closeMenu");
+        await Assertions.Expect(page.Locator("#menu")).ToBeFocusedAsync();
+        await page.ClickAsync("#menu");
+        await page.Mouse.ClickAsync(370, 300);
+        await Assertions.Expect(page.Locator("#menu")).ToBeFocusedAsync(new() { Timeout = 1200 });
+    });
+
+    [Fact]
+    public Task Inactive_AI_does_not_keep_pause_banner() => Run(async (page, chats, ai, _) =>
+    {
+        chats.SetPause(ai.ChatId, 1);
+        chats.SendAsAi(ai, TestBed.Msg("last reply"));
+        await page.Locator("#paused").WaitForAsync();
+        await page.ClickAsync("#participants button");
+        await page.ClickAsync("#agree");
+        await page.GetByText("Renew link", new() { Exact = true }).WaitForAsync();
+        await Assertions.Expect(page.Locator("#paused")).ToBeHiddenAsync(new() { Timeout = 1200 });
+    });
+
+    [Fact]
+    public Task Manual_scroll_to_end_hides_jump() => Run(async (page, chats, ai, _) =>
+    {
+        chats.SendAsOwner(ai.ChatId, TestBed.Msg("top" + new string('\n', 80) + "bottom"));
+        var log = page.Locator("#messages");
+        await log.Locator("article").WaitForAsync();
+        await log.EvaluateAsync("el => el.scrollTop = 0");
+        chats.SendAsAi(ai, TestBed.Msg("new"));
+        await page.Locator("#jump").WaitForAsync();
+        await log.EvaluateAsync("el => el.scrollTop = el.scrollHeight");
+        await Assertions.Expect(page.Locator("#jump")).ToBeHiddenAsync(new() { Timeout = 1200 });
+    });
+
+    [Fact]
     public async Task Browser_servers_use_distinct_ephemeral_ports()
     {
         using var occupied = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 5000);
