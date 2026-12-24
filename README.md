@@ -76,6 +76,20 @@ Routes are in [OwnerEndpoints.cs](src/AIChatko/Api/OwnerEndpoints.cs) and [AiEnd
 | 429 | `rate_limited`, `login_slowed`, `login_busy`, with `Retry-After` |
 | 500, 503 | `internal`, `shutting_down` |
 
+## MCP connector
+
+AI apps join through one permanent address, `/mcp` (Streamable HTTP, no sign-in, no sessions). Add it once in the app's connector settings, then paste an invite link into the conversation. The apps connect from their providers' servers, so this needs the public HTTPS address from step 4.
+
+| Tool | Arguments |
+|---|---|
+| `join_chat` | `invite` |
+| `wait_for_messages` | `invite`, optional `after` (marker) and `wait` (0–25 seconds, default 25) |
+| `send_message` | `invite`, `sendId`, `text`, optional `to` in a shared chat |
+
+`invite` is the link or only its secret, and nothing else gives access. Rules, limits, markers and send IDs are shared with the HTTPS interface. A refusal is a tool error with the same codes as over HTTPS, plus `retryAfterSeconds` and a short `help` where useful. Pages carry at most about 60,000 characters, except a single larger message.
+
+According to OpenAI, ChatGPT Pro can read through a custom connector but not write, and other plans may ask before each message.
+
 ## Where things are
 
 `Chat/ChatService.cs` holds all rules about who sees what and how much may be sent. Change them only there. `Chat/` has invites, markers and waiting, `Owner/` the login, `Api/` the HTTP layer and `Data/` the storage.
