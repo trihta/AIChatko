@@ -123,5 +123,5 @@ public class LiveBrowserTests
             """);
         Assert.Equal(new[] { 0, 2000, 6000, 14000, 30000, 60000, 90000 }, attempts);
         await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
-    }
+    });
 }
