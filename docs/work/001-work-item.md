@@ -3,7 +3,7 @@
 | Field | Record |
 |---|---|
 | Owner, contributors, roles | Owner: Tilen. Author: Claude (planning, code, tests). Reviewer: a separate AI agent, described in [review 001](../reviews/001-review.md) |
-| Authorized scope | Build step 1 of [the brief](../brief.md): chat service, storage, owner login, visibility rules, limits, HTTPS API and the product setting on invites. Work happens on branch `work/001-chat-service` |
+| Authorized scope | Build step 1 of [the brief](../brief.md): chat service, storage, owner login, visibility rules, limits, HTTPS API and the product setting on invites. Added by Tilen on 2026-12-24: a record per login so logout ends exactly one, required checks on GitHub named by module and business area, and a note on missing AEIV rules. Work happens on branch `work/001-chat-service` |
 | Exclusions | Web pages and live updates, usage figures, MCP, Docker and deployment, backup, Ollama bridge, usage scripts. No merge into main, deployment or real data |
 | Approval reference | Tilen approved the brief and profile in the project conversation on 2026-12-24 and committed them as 885d926. Tilen approved the plan and its seven decisions on 2026-12-24 at 09:42 |
 | Approved profile revision | main @ 885d9269f491bbf181a904e081edc3825c692a6f |
@@ -37,6 +37,17 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 | Invalid | Wrong password repeatedly | Refused, then slowed |
 | Invalid | Owner request sent from another website | Refused |
 
+Added on 2026-12-24 for the external review and the logout decision. Their failing tests are in commit e3dcdc5, before the fixes in a515cf4. Exception: the test for the last row was written together with its fix, because it needed the new code to compile.
+
+| Case | Input or condition | Expected result |
+|---|---|---|
+| Normal | Owner logs out on one of two devices | That login ends, including copies of its cookie. The other stays |
+| Boundary | Invite expires during a wait, with or without hidden messages | Refused at the moment of expiry in both cases |
+| Boundary | A newer wait starts while the older one has already read a page | Only the newer one delivers it |
+| Invalid | Owner addresses a message to "Owner" | Refused, no AI sees it |
+| Invalid | Code inside the app passes a wrong chat or mode for an AI | Ignored, the database decides |
+| Invalid | Password changes between the check and the update or login | Refused with `password_changed` |
+
 ## Deviations from the plan
 
 | Change | Reason |
@@ -59,15 +70,13 @@ Recorded 2026-12-24, before any code exists. The commit that adds this file is t
 
 Checks ran on commit `a515cf4`. Later commits on the branch change only records in `docs/` and the GitHub checks · displayed version 1 · compatibility: first version, no earlier data · recovery: delete the branch. No users or data are affected.
 
-| Check | Status | Evidence, exclusions and gaps |
-|---|---|---|
-| Build | passed | 0 warnings, 0 errors |
-| Full suite | passed | 110 of 110, three runs in a row. GitHub also runs it on every push, see the Checks page of the commit |
-| Tests notice broken rules | passed | 28 rules were broken on purpose before the external review and 13 more after it, one at a time. Each made at least one test fail. The test for missed messages no longer depends on timing |
-| Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
-| Vulnerable package scan | passed | No known vulnerabilities in app or tests |
-| Secret scan (gitleaks 8.30.1) | passed | Clean at 8dbe85a, files and all commits. Repeated by GitHub on every push |
-| Independent review | pending | First reviewer passed 96dd2fe. An external review at 8dbe85a then found ten more points. The fixes need a recheck, see [review 001](../reviews/001-review.md) |
+| Check | Status | Candidate | Evidence, exclusions and gaps |
+|---|---|---|---|
+| Build, full suite, package scan, secret scan on GitHub | passed | 198b189 | [Run 51599742970](https://github.com/trihta/AIChatko/actions/runs/51599742970): 110 of 110 tests, no vulnerable packages, no leaks in files or any commit. Every later push has its own run under [Actions](https://github.com/trihta/AIChatko/actions). The run for the exact merge candidate counts |
+| Full suite in the author's workspace | passed | a515cf4 | 110 of 110, three runs in a row. No stored output |
+| Tests notice broken rules | passed | before 0164ff6, and a515cf4 | 28 rules, then 13 more, were broken on purpose one at a time. Each made at least one test fail. No stored output |
+| Real server | passed | 7994daa, floods at the commit before 0164ff6 | Login, invite, waiting, oversized input, shutdown in 0.1 s with one waiting AI. No secret in the log. Not repeated after the login change in a515cf4. No stored output |
+| Independent review | pending | | First reviewer passed 96dd2fe. An external review at 8dbe85a found ten more points. The fixes need a recheck, see [review 001](../reviews/001-review.md) |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
 
@@ -95,3 +104,20 @@ Checks ran on commit `a515cf4`. Later commits on the branch change only records 
   - F11, for step 2: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
 - Owner decision: pending
 - Next safe action: recheck of the external review fixes, then Tilen decides on merging the exact commit
+
+## Comparison with the AEIV rules
+
+Made on 2026-12-24 at Tilen's request, against core pin db082a5.
+
+| Rule | Met | Note |
+|---|---|---|
+| 1 Start, 2 Authority, 5 Profile, 7 Unknown, 8 Protect, 11 Status | Yes | |
+| 3 Scope | Corrected | GitHub checks were added before this scope was extended |
+| 4 Risk | Yes | Trigger "stored-data deletion" was added after the reviewer noticed it |
+| 6 Expect | Corrected, one exception | Examples for the review fixes were added late. One test was written together with its fix |
+| 9 Identity | Not yet due | No build has been handed over |
+| 10 Test | Corrected | Results had no links until the checks ran on GitHub |
+| 12 Review | Corrected | Line counts and contributors were missing in the review record |
+| 13 Decide | Yes | Nothing was merged. Open question G8 in the [AEIV note](../aeiv-feedback.md) |
+| 14 Recover | Not yet due | No users or data. Backup and a rehearsed restore belong to step 4 |
+| 15 Handover | Corrected | This record was out of date at the first review |
