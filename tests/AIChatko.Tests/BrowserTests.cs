@@ -15,9 +15,7 @@ public class BrowserTests
     public async Task Owner_workflow_with_live_private_messages_and_phone_layout()
     {
         using var dir = new TempDir();
-        await using var server = new WebApplicationFactory<Program>().WithWebHostBuilder(
-            builder => builder.UseSetting("DataDir", dir.Path));
-        server.UseKestrel(0);
+        await using var server = BrowserServer.Start(dir.Path);
         using var client = server.CreateClient();
         server.Services.GetRequiredService<OwnerAccount>().Create("owner", TestApp.Password);
         using var driver = await Playwright.CreateAsync();

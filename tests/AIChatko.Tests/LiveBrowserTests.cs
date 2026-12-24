@@ -14,9 +14,7 @@ public class LiveBrowserTests
     private static async Task Run(Func<IPage, ChatService, Caller, InviteService, Task> test)
     {
         using var dir = new TempDir();
-        await using var server = new WebApplicationFactory<Program>().WithWebHostBuilder(
-            builder => builder.UseSetting("DataDir", dir.Path));
-        server.UseKestrel(0);
+        await using var server = BrowserServer.Start(dir.Path);
         using var client = server.CreateClient();
         server.Services.GetRequiredService<OwnerAccount>().Create("owner", TestApp.Password);
         var chats = server.Services.GetRequiredService<ChatService>();
@@ -34,6 +32,27 @@ public class LiveBrowserTests
         await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
         await page.Locator("#participants button").WaitForAsync();
         await test(page, chats, ai, invites);
+    }
+
+    [Fact]
+    public async Task Browser_servers_use_distinct_ephemeral_ports()
+    {
+        using var occupied = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 5000);
+        try { occupied.Start(); }
+        catch (System.Net.Sockets.SocketException e) when (e.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse) { }
+        using var a = new TempDir();
+        using var b = new TempDir();
+        await using var first = BrowserServer.Start(a.Path);
+        await using var second = BrowserServer.Start(b.Path);
+        using var one = first.CreateClient();
+        using var two = second.CreateClient();
+        Assert.NotEqual(one.BaseAddress, two.BaseAddress);
+        foreach (var address in new[] { one.BaseAddress!, two.BaseAddress! })
+        {
+            Assert.True(address.IsLoopback);
+            Assert.InRange(address.Port, 1, 65535);
+            Assert.NotEqual(5000, address.Port);
+        }
     }
 
     [Fact]
@@ -124,4 +143,15 @@ public class LiveBrowserTests
         Assert.Equal(new[] { 0, 2000, 6000, 14000, 30000, 60000, 90000 }, attempts);
         await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
     });
+}
+
+internal static class BrowserServer
+{
+    internal static WebApplicationFactory<Program> Start(string path)
+    {
+        var server = new WebApplicationFactory<Program>().WithWebHostBuilder(
+            builder => builder.UseSetting("DataDir", path));
+        server.UseKestrel(0);
+        return server;
+    }
 }
