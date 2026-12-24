@@ -13,7 +13,7 @@ public static class OwnerEndpoints
     private record LoginRequest(string? Name, string? Password);
     private record PasswordRequest(string? Current, string? New);
     private record PauseRequest([property: System.Text.Json.Serialization.JsonRequired] int? PauseAfter);
-    private record ChatRequest(string? Title, ChatMode? Mode);
+    private record ChatRequest(string? Title, ChatMode? Mode, int? PauseAfter);
     private record RenewRequest(int? Days);
     private record InviteRequest(string? Name, Product? Product, int? Days, bool? SeeHistory);
 
@@ -22,6 +22,7 @@ public static class OwnerEndpoints
         var open = app.MapGroup("/api/owner").AddEndpointFilter(RequireSameSite);
         var owner = app.MapGroup("/api/owner").RequireAuthorization().AddEndpointFilter(RequireSameSite);
 
+        owner.MapGet("/version", () => new { Version = Commands.Version });
         owner.MapGet("/events", OwnerEvents.Stream);
         open.MapPost("/login", async (LoginRequest request, HttpContext context, OwnerAccount account, LoginThrottle throttle) =>
             await SignIn(context, account, await CheckPassword(context, account, throttle, request.Name, request.Password)));
@@ -41,7 +42,7 @@ public static class OwnerEndpoints
 
         owner.MapGet("/chats", (ChatService chats) => chats.ListChats());
         owner.MapPost("/chats", (ChatRequest request, ChatService chats) =>
-            new { Id = chats.CreateChat(request.Title ?? "", request.Mode ?? throw new ChatException("mode_invalid")) });
+            new { Id = chats.CreateChat(request.Title ?? "", request.Mode ?? throw new ChatException("mode_invalid"), request.PauseAfter) });
         owner.MapGet("/chats/{id:long}", (long id, ChatService chats) => chats.GetChat(id));
         owner.MapPut("/chats/{id:long}/pause", (long id, PauseRequest request, ChatService chats) =>
             Done(() => chats.SetPause(id, request.PauseAfter)));

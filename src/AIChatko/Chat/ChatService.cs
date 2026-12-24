@@ -30,14 +30,19 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
 
     // ---- Chats ----
 
-    public long CreateChat(string title, ChatMode mode)
+    public long CreateChat(string title, ChatMode mode, int? pauseAfter = null)
     {
+        if (pauseAfter is < 1 or > 500) throw new ChatException("setting_invalid");
         title = title.Trim();
         if (title.Length is 0 or > 100 || Labels.HasLineBreak(title)) throw new ChatException("title_invalid");
         using var db = database.Open();
+        using var transaction = db.BeginTransaction();
         db.Exec("INSERT INTO chat(title, mode, created_at) VALUES($title, $mode, $now)",
             ("$title", title), ("$mode", (int)mode), ("$now", Now()));
-        return db.Scalar("SELECT last_insert_rowid()");
+        var id = db.Scalar("SELECT last_insert_rowid()");
+        if (pauseAfter is not null) db.Exec("INSERT INTO chat_pause VALUES($id,$n)", ("$id", id), ("$n", pauseAfter));
+        transaction.Commit();
+        return id;
     }
 
     public IReadOnlyList<ChatSummary> ListChats()

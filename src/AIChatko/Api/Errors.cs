@@ -11,6 +11,8 @@ public static class Errors
 
     public static void UseErrorCodes(this WebApplication app) => app.Use(async (context, next) =>
     {
+        context.Response.Headers["Content-Security-Policy"] =
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers["X-Robots-Tag"] = "noindex";
