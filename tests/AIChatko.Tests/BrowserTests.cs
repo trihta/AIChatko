@@ -23,7 +23,9 @@ public class BrowserTests
         await using var browser = await driver.Chromium.LaunchAsync(new() { Channel = "chrome" });
         var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1366, Height = 820 } });
         var unexpected = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        page.PageError += (_, _) => unexpected.Enqueue("script error");
+        var phase = "login";
+        page.PageError += (_, error) => unexpected.Enqueue(phase + " " +
+            System.Text.RegularExpressions.Regex.Match(error, @"(?:TypeError|ReferenceError|Cannot [a-z ]+|SyntaxError).*?(?:\n|$)").Value.Split("http")[0].Split("/i/")[0]);
         await page.RouteAsync("**/*", async route =>
         {
             if (new Uri(route.Request.Url).Authority == client.BaseAddress!.Authority) await route.ContinueAsync();
@@ -51,16 +53,21 @@ public class BrowserTests
         await page.ClickAsync("#send");
         await page.GetByText("Question", new() { Exact = true }).WaitForAsync();
         var chats = server.Services.GetRequiredService<ChatService>();
+        phase = "messages";
+        chats.Report(ai, new UsageReport(0, null, 80, 100, null, null, null));
+        await page.Locator("#participants .warning").WaitForAsync();
         var hostile = "**Reply** <script>alert(1)</script> ![x](https://example.invalid/x)";
         chats.SendAsAi(ai, TestBed.Msg(hostile));
         await page.Locator("#messages strong").Filter(new() { HasText = "Reply" }).First.WaitForAsync();
         Assert.Equal(0, await page.Locator("#messages img, #messages script").CountAsync());
+        phase = "reconnect";
         await page.Context.SetOfflineAsync(true);
         for (int i = 0; i < 201; i++) chats.SendAsOwner(ai.ChatId, TestBed.Msg("Batch " + i));
         await page.Context.SetOfflineAsync(false);
         await page.EvaluateAsync("() => window.dispatchEvent(new Event('online'))");
         await page.GetByText("Batch 200", new() { Exact = true }).WaitForAsync();
         Assert.Equal(203, await page.Locator("#messages article").CountAsync());
+        phase = "renew";
         await page.ClickAsync("#participants button");
         await page.ClickAsync("#agree");
         await page.GetByText("Renew link", new() { Exact = true }).ClickAsync();
@@ -85,6 +92,7 @@ public class BrowserTests
         await page.Keyboard.PressAsync("Escape");
         Assert.Equal("Unsent", await page.InputValueAsync("#draft"));
         await page.ClickAsync("#menu");
+        phase = "logout";
         await page.ClickAsync("#logout");
         await page.WaitForSelectorAsync("#username");
         Assert.Equal(0, await page.Locator("#messages article").CountAsync());

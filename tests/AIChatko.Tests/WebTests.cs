@@ -174,4 +174,21 @@ public class WebTests : IDisposable
         await b.Client.PostAsJsonAsync(endpoint, new { inputTokens = 1 }).Json();
         await owner.GetAsync("/api/owner/version").Json();
     }
+
+    [Fact]
+    public async Task A_request_authenticated_before_renewal_cannot_replace_the_new_wait()
+    {
+        using var bed = new TestBed();
+        var id = bed.Chats.CreateChat("Review", ChatMode.Private);
+        var old = bed.Invite(id, "Atlas");
+        bed.Invites.Revoke(old.ParticipantId);
+        var current = bed.Invites.Authenticate(bed.Invites.Renew(old.ParticipantId, 7).Secret);
+        var waiting = bed.Chats.WaitAsAi(current, null, TimeSpan.FromSeconds(25), default);
+        Assert.Equal(1, bed.Signal.Waiting);
+        var refusal = await Assert.ThrowsAsync<ChatException>(() =>
+            bed.Chats.WaitAsAi(old, null, TimeSpan.FromSeconds(25), default));
+        Assert.Equal("invite_invalid", refusal.Code);
+        bed.Chats.SendAsOwner(id, TestBed.Msg("new"));
+        Assert.Equal("new", Assert.Single((await waiting.WaitAsync(TimeSpan.FromSeconds(10))).Messages).Text);
+    }
 }
