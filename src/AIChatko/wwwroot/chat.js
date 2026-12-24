@@ -54,8 +54,20 @@ async function request(path, method = 'GET', body) {
     return result
 }
 const post = (path, body) => request(path, 'POST', body)
+let opener
+function openDrawer(id, trigger) {
+    dismiss()
+    opener = $(trigger)
+    opener.setAttribute('aria-expanded', 'true')
+    $(id).classList.add('drawer')
+    $(id).querySelector('button').focus()
+}
 function dismiss() {
+    if (!opener) return
     document.querySelectorAll('.drawer').forEach(el => el.classList.remove('drawer'))
+    opener.setAttribute('aria-expanded', 'false')
+    opener.focus()
+    opener = null
 }
 function select(id) {
     dismiss()
@@ -74,6 +86,26 @@ function select(id) {
     $('send').textContent = draft()?.key ? 'Retry' : 'Send'
     refresh()
 }
+// The native picker may be open. Apply only the latest roster on blur.
+function recipients() {
+    const picker = $('to')
+    if (!details || document.activeElement === picker) return
+    const names = details.participants.filter(p => p.active).map(p => p.name)
+    const recipient = draft().to
+    const unavailable = recipient && !names.includes(recipient)
+    const key = JSON.stringify([selected, names, unavailable ? recipient : null])
+    if (picker.dataset.roster !== key) {
+        picker.replaceChildren(option('Everyone',''), ...names.map(name => option(name,name)))
+        if (unavailable) {
+            const missing = option(recipient + ' (inactive)', recipient)
+            missing.disabled = true
+            picker.add(missing)
+        }
+        picker.dataset.roster = key
+    }
+    picker.value = recipient
+}
+$('to').addEventListener('blur', recipients)
 function drawDetails(data) {
     const people = data.participants
     const shared = data.chat.mode === 'shared'
@@ -87,23 +119,22 @@ function drawDetails(data) {
     $('reason').textContent = (shared ? 'AI replies' : paused.map(p => p.name).join(', ')) + ' paused · limit ' + data.pauseAfter
     $('resume').textContent = shared ? 'Continue' : 'Continue all'
     if (JSON.stringify(people) !== JSON.stringify(details?.participants)) {
-        const cards = people.map(p => {
-            const card = participant(p, action(() => p.active ? revoke(p) : invite(p)))
-            card.querySelector('details').open = !!$('participants').querySelector('[data-id="' + p.id + '"] details[open]')
-            card.dataset.id = p.id
-            return card
-        })
-        $('participants').replaceChildren(...cards)
-        const recipient = draft().to
-        $('to').replaceChildren(option('Everyone',''), ...people.filter(p => p.active).map(p => option(p.name,p.name)))
-        if (recipient && !people.some(p => p.active && p.name === recipient)) {
-            const missing = option(recipient + ' (inactive)',recipient)
-            missing.disabled = true
-            $('to').add(missing)
+        const panel = $('participants')
+        const remaining = new Map([...panel.children].map(card => [card.dataset.id, card]))
+        for (const p of people) {
+            const id = String(p.id)
+            const existing = remaining.get(id)
+            const card = participant(p, action(() => p.active ? revoke(p) : invite(p)), existing)
+            if (!existing) {
+                card.dataset.id = id
+                panel.append(card)
+            }
+            remaining.delete(id)
         }
-        $('to').value = recipient
+        for (const removed of remaining.values()) removed.remove()
     }
     details = data
+    recipients()
     $('conversation').hidden = false
 }
 function bottom() {
@@ -114,12 +145,23 @@ async function reconcile() {
     const before = selected
     const chats = await request('/chats')
     if (before !== selected) return
-    $('list').replaceChildren(...chats.map(c => {
-        const item = node('button', c.title, selected === c.id ? 'chosen' : '')
-        item.append(node('small', c.mode))
-        item.onclick = () => select(c.id)
-        return item
-    }))
+    const list = $('list')
+    const existing = new Map([...list.children].map(item => [item.dataset.id, item]))
+    // Titles and modes are immutable. New chats precede existing chats.
+    for (const c of [...chats].reverse()) {
+        const key = String(c.id)
+        let item = existing.get(key)
+        if (!item) {
+            item = node('button', c.title)
+            item.dataset.id = key
+            item.append(node('small', c.mode))
+            item.onclick = () => select(c.id)
+            list.prepend(item)
+        }
+        item.classList.toggle('chosen', selected === c.id)
+        existing.delete(key)
+    }
+    for (const removed of existing.values()) removed.remove()
     for (const id of drafts.keys()) if (!chats.some(c => c.id === id)) drafts.delete(id)
     if (!chats.some(c => c.id === selected)) {
         if (selected) document.querySelectorAll('dialog[open]').forEach(d => d.close())
@@ -228,9 +270,9 @@ $('composer').onsubmit = action(async () => {
     }
 })
 
-$('menu').onclick = () => $('sidebar').classList.add('drawer')
-$('people').onclick = () => $('panel').classList.add('drawer')
-$('closePanel').onclick = dismiss
+$('menu').onclick = () => openDrawer('sidebar', 'menu')
+$('people').onclick = () => openDrawer('panel', 'people')
+$('closePanel').onclick = $('closeMenu').onclick = dismiss
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) dismiss()
 })

@@ -12,13 +12,14 @@
 <div id="workspace" hidden>
 <nav id="sidebar" aria-label="Chats">
 <h1><span>✳</span> AIChatko</h1>
+<button class="mobile" id="closeMenu">Close</button>
 <button id="newChat" class="primary">＋ New chat</button>
 <h3>Conversations</h3><div id="list"></div>
 <button id="settings">⚙ Settings</button><button id="logout">Log out</button>
 </nav>
 <main>
-<header><button class="mobile" id="menu">Chats</button><h2 id="heading">AIChatko</h2>
-<small id="live" role="status">Connecting…</small><button class="mobile" id="people">People</button></header>
+<header><button class="mobile" id="menu" aria-controls="sidebar" aria-expanded="false">Chats</button><h2 id="heading">AIChatko</h2>
+<small id="live" role="status">Connecting…</small><button class="mobile" id="people" aria-controls="panel" aria-expanded="false">People</button></header>
 <div id="empty"><h2>Start a conversation</h2><p>Choose who can read the replies before you invite an AI.</p><button id="start">＋ New chat</button></div>
 <section id="conversation" hidden>
 <div id="mode"></div><div id="messages" role="log" tabindex="0" aria-label="Messages"></div>

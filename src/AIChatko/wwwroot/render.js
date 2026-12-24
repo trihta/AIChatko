@@ -37,26 +37,33 @@ export function message(m) {
     return article
 }
 
-export function participant(person, action) {
-    const card = node('section')
+export function participant(person, action, card = node('section')) {
+    const info = node('div')
     const state = person.active ? 'Active' : person.revoked ? 'Revoked' : 'Expired'
-    card.append(node('b', person.name), node('small', person.product + ' · ' + state),
+    info.append(node('b', person.name), node('small', person.product + ' · ' + state),
         node('small', 'Expiry ' + new Date(person.expiresAt).toLocaleString()),
         node('div', '≈ ' + person.estimatedTokens.toLocaleString() + ' tokens · estimated'))
     const u = person.usage || {}
     const pct = u.contextSize ? 100 * u.contextUsed / u.contextSize : null
     const warn = pct >= 80
-    card.append(node('div', pct === null ? 'Context not available' :
+    info.append(node('div', pct === null ? 'Context not available' :
         (warn ? '⚠ ' : '') + 'Context ' + u.contextUsed + ' / ' + u.contextSize +
         ' (' + Math.floor(pct * 10) / 10 + '%) · reported', warn ? 'warning' : ''))
-    const details = node('details')
-    details.append(node('summary','Usage details'))
+    const details = card.querySelector('details') || node('details')
+    const button = card.querySelector('button') || node('button')
+    const metrics = node('div')
+    if (!card.firstChild) {
+        details.append(node('summary','Usage details'), metrics)
+        card.append(info, details, button)
+    } else {
+        card.firstChild.replaceWith(info)
+        details.lastChild.replaceWith(metrics)
+    }
     for (const [label, value] of [['Input tokens',u.inputTokens],['Output tokens',u.outputTokens],
         ['Tokens/s',u.tokensPerSecond],['Session cost (USD)',u.sessionCostUsd],['Plan used (%)',u.planUsedPercent]])
-        details.append(node('small', label + ' · ' + (value == null ? 'not available' : value + ' · reported')))
-    if (person.reportedAt) details.append(node('small','Reported ' + new Date(person.reportedAt).toLocaleString()))
-    const button = node('button', person.active ? 'Revoke…' : 'Renew link')
+        metrics.append(node('small', label + ' · ' + (value == null ? 'not available' : value + ' · reported')))
+    if (person.reportedAt) metrics.append(node('small','Reported ' + new Date(person.reportedAt).toLocaleString()))
+    button.textContent = person.active ? 'Revoke…' : 'Renew link'
     button.onclick = action
-    card.append(details,button)
     return card
 }
