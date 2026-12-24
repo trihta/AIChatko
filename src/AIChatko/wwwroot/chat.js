@@ -218,7 +218,7 @@ $('composer').onsubmit = action(async () => {
         if (item === draft() && item.key === key) $('send').textContent = 'Retry'
         throw e
     }
-}
+})
 
 $('menu').onclick = () => $('sidebar').classList.add('drawer')
 $('people').onclick = () => $('panel').classList.add('drawer')
