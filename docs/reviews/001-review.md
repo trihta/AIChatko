@@ -4,7 +4,7 @@ Profile main @ 885d926 · core pin db082a5 · level Standard · trigger: High-ri
 
 | Proposed candidate | Work ID | Risk | Coverage status |
 |---|---|---|---|
-| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Recheck at 96dd2fe: both passed. External review at 8dbe85a: ten findings. Recheck at 198b189: security passed, organization failed. Last recheck: pending |
+| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Recheck at 96dd2fe: both passed. External review at 8dbe85a: ten findings. Recheck at 198b189: security passed, organization failed. Last recheck at ebbc079: both passed |
 
 No merges are outstanding. No files were excluded.
 
@@ -105,3 +105,16 @@ The reviewer sees no need for another code review if only records in `docs/` cha
 | P4 | Minor | Work item wording about later commits | Fixed |
 
 The reviewer also noted that `main` is not protected on GitHub, so a failed check does not stop a merge by itself.
+
+## Last recheck, commit ebbc079
+
+Security passed, project organization passed, for step 1 with nothing deployed. The app code is unchanged since 198b189. P1 to P4 are confirmed as fixed.
+
+| ID | Severity | Still open |
+|---|---|---|
+| Q1 | Owner decision | Accept that recovery is rehearsed in step 4, or ask for it before merging |
+| Q2 | Minor | `main` is not protected on GitHub, so check the run of the exact commit by hand |
+| E6, N2 | Must be closed before deployment | HTTPS proxy, login flood |
+| R1, F11 | Minor | Steps 4 and 2 |
+
+If only records in `docs/` change after ebbc079, no further review is needed, but the GitHub run must pass.

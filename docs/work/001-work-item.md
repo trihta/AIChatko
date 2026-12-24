@@ -74,10 +74,11 @@ Checks ran on commit `a515cf4`. Later commits on the branch change only records,
 |---|---|---|---|
 | Build, full suite, package scan, secret scan on GitHub | passed | 198b189 | [Run 51599742970](https://github.com/trihta/AIChatko/actions/runs/51599742970): 110 of 110 tests, no vulnerable packages, no leaks in files or any commit. Every later push has its own run under [Actions](https://github.com/trihta/AIChatko/actions). The run for the exact merge candidate counts |
 | Full suite on GitHub | failed | c0e5242 | [Run 51599958663](https://github.com/trihta/AIChatko/actions/runs/51599958663): 109 of 110. A fault in the tests, not in the app: when one test ended, its cleanup closed the databases of all running tests. Reproduced on purpose and fixed |
+| Full suite and scans on GitHub, after the fix | passed | ebbc079 | [Run 51602181645](https://github.com/trihta/AIChatko/actions/runs/51602181645): 111 of 111 tests in named areas, no vulnerable packages, no leaks |
 | Full suite in the author's workspace | passed | a515cf4 | 110 of 110, three runs in a row. No stored output |
 | Tests notice broken rules | passed | before 0164ff6, and a515cf4 | 28 rules, then 13 more, were broken on purpose one at a time. Each made at least one test fail. The reviewer found one more safeguard without a test, the second protection for E1. It has one now. No stored output |
 | Real server | passed | 7994daa, floods at the commit before 0164ff6 | Login, invite, waiting, oversized input, shutdown in 0.1 s with one waiting AI. No secret in the log. Not repeated after the login change in a515cf4. No stored output |
-| Independent review | pending | | First reviewer passed 96dd2fe. An external review at 8dbe85a found ten more points. The recheck at 198b189 passed security and failed organization because of the unreliable test. Its fix needs a last look, see [review 001](../reviews/001-review.md) |
+| Independent review | passed | ebbc079 | Security and project organization passed, for step 1 with nothing deployed. All passes are in [review 001](../reviews/001-review.md) |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
 
@@ -104,7 +105,9 @@ Checks ran on commit `a515cf4`. Later commits on the branch change only records,
   - GitHub runs the required checks on every push, so reviewers can see them and a history is kept
   - F11, for step 2: an expired or revoked invite can be renewed with a new link, keeping the AI's name and history
 - Owner decision: pending
-- Next safe action: last recheck, then Tilen decides on merging the exact commit
+- Open for the owner decision: rule 13 asks for rehearsed recovery before High changes to stored data. The author proposes to rehearse it in step 4, before any real data exists. Tilen accepts or rejects this together with the merge
+- Blocks deployment: E6 (HTTPS proxy), N2 (login flood). Also for step 4: R1
+- Next safe action: Tilen decides on merging the exact commit after its GitHub run has passed. Then plan step 2
 
 ## Comparison with the AEIV rules
 
