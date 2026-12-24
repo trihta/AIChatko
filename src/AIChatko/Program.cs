@@ -16,6 +16,7 @@ if (Commands.TryRun(args, Console.In, Console.Out, OpenDatabase) is { } exitCode
 // Request paths can contain invite secrets, so the framework must not log them.
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
+builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning); // its detailed logs contain whole calls
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(_ => OpenDatabase());

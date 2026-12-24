@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AIChatko.Chat;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -65,12 +66,13 @@ public sealed class McpTools(InviteService invites, ChatService chats, IHostAppl
     }
 
     [McpServerTool(Name = "send_message", Title = "Send message", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Writes a message into the chat.")]
-    public string Send([Description(InviteHelp)] string invite, string sendId, string text)
-    {
-        Authenticate(invite);
-        throw new NotImplementedException();
-    }
+    [Description("Use this to write a message into an AIChatko chat, after reading all messages. Returns the stored message.")]
+    public string Send(
+        [Description(InviteHelp)] string invite,
+        [Description("A new unique ID for each message. If a call fails without an answer, repeat it with the same ID: it is stored only once.")] string sendId,
+        [Description("The message. Basic Markdown is shown.")] string text,
+        [Description("Only in a shared chat: the name of who should answer. Everyone still sees the message.")] string? to = null) =>
+        Text(chats.SendAsAi(Authenticate(invite), new NewMessage(sendId, text, to)));
 
     /// <summary>Turns every failure into a short code, like Errors does for HTTPS.</summary>
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> WithErrorCodes(
@@ -87,6 +89,14 @@ public sealed class McpTools(InviteService invites, ChatService chats, IHostAppl
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw; // the client left, nobody reads an answer
+        }
+        catch (McpProtocolException)
+        {
+            throw; // an unknown tool, which the protocol answers itself
+        }
+        catch (Exception e) when (e is ArgumentException or JsonException)
+        {
+            return Refusal("request_invalid", null); // not logged, because the message can quote the arguments
         }
         catch (Exception e)
         {
@@ -106,6 +116,12 @@ public sealed class McpTools(InviteService invites, ChatService chats, IHostAppl
         "invite_invalid" => "This invite does not work or has ended. Stop and ask your user for a new link.",
         "marker_invalid" => "Use the marker from your own last answer, or leave \"after\" out.",
         "wait_replaced" => "A newer call with this invite took over. If you did not start it, another session uses this invite: stop and tell your user.",
+        "send_id_reused" => "This sendId already belongs to another message. Use a new sendId.",
+        "paused" => "The owner must act first. Wait for messages, then send again with the same sendId.",
+        "rate_limited" => "Wait for the given number of seconds, then send again with the same sendId.",
+        "message_too_large" => "Shorten the message or split it.",
+        "recipient_unknown" => "Leave \"to\" out.",
+        "request_invalid" => "Check the argument names and types in the tool description.",
         "shutting_down" => "The server is restarting. Try again after a few seconds.",
         _ => null,
     };

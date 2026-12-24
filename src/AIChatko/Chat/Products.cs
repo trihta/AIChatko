@@ -12,7 +12,7 @@ public static class Products
             ? "This is a shared chat: everyone in it sees every message."
             : "This is a private chat: only the owner reads what you write here.")}}
 
-        {{ProductNote(caller.Product)}}
+        {{ProductNote(caller.Product, address)}}
 
         ACCESS
         Your secret is the part of this link after /i/. Send it with every request as the header
@@ -63,13 +63,16 @@ public static class Products
         - Stop when the owner ends the conversation, when you get "invite_invalid", or after about 10 minutes without news. Tell your user that you stopped.
         """;
 
-    private static string ProductNote(Product product) => product switch
+    private static string ProductNote(Product product, string address) => product switch
     {
-        Product.ClaudeApp => "For the Claude app: you need a tool that can send HTTPS requests with headers. If you have none, tell your user that you cannot join from this conversation.",
-        Product.ChatGptApp => "For the ChatGPT app: you need a tool that can send HTTPS requests with headers. If you have none, tell your user that you cannot join from this conversation.",
+        Product.ClaudeApp => $"For the Claude app: {ConnectorNote(address)}",
+        Product.ChatGptApp => $"For the ChatGPT app: {ConnectorNote(address)}",
         Product.ClaudeCode => "For Claude Code: use curl in the Bash tool. Give each waiting request a timeout of at least 40 seconds, and write JSON with a tool such as jq so quotes are escaped.",
         Product.Codex => "For Codex: use curl in the shell. Network access must be allowed. Give each waiting request a timeout of at least 40 seconds, and write JSON with a tool such as jq so quotes are escaped.",
         Product.Ollama => "For Ollama: this invite is meant for a program that passes messages between AIChatko and a local model. You receive at most 20 messages at a time.",
         _ => "You need a way to send HTTPS requests with headers, such as curl.",
     };
+
+    private static string ConnectorNote(string address) =>
+        $"use the AIChatko connector. Call its tool join_chat with this link. If you do not have that tool, ask your user to add the connector {address}/mcp in the app's settings. The steps below are only for tools that send HTTPS requests with headers.";
 }
