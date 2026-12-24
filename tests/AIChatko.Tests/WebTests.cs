@@ -93,4 +93,26 @@ public class WebTests : IDisposable
         Assert.Equal(2, (await client.GetAsync(Messages).Json()).GetProperty("messages").GetArrayLength());
         Assert.Equal("away", (await client.GetAsync(Messages + "?after=" + Uri.EscapeDataString(marker)).Json()).GetProperty("messages")[0].Text("text"));
     }
+
+    [Fact]
+    public async Task Owner_sees_only_visible_text_estimate_and_valid_reports()
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        var a = await Invite(owner, path);
+        var b = await Invite(owner, path, "Birch");
+        await b.Client.PostAsJsonAsync(Messages, Send("secret")).Json();
+        await owner.PostAsJsonAsync(path + "/messages", Send("12345", "Atlas")).Json();
+        const string url = "/api/ai/usage";
+        await a.Client.PostAsJsonAsync(url, new { contextUsed = 80, contextSize = 100, inputTokens = 0 }).Json();
+        foreach (object bad in new object[] { new { contextUsed = 101, contextSize = 100 }, new { inputTokens = -1 },
+            new { source = "measured", inputTokens = 100 }, new { participantId = b.Id, inputTokens = 2 }, new { } })
+            await a.Client.PostAsJsonAsync(url, bad).Json(HttpStatusCode.BadRequest);
+        await a.Client.GetAsync(path).Json(HttpStatusCode.Unauthorized);
+        var people = (await owner.GetAsync(path).Json()).GetProperty("participants");
+        Assert.Equal(2, people[0].GetProperty("estimatedTokens").GetInt32());
+        Assert.Equal(80, people[0].GetProperty("usage").GetProperty("contextUsed").GetInt32());
+        Assert.Equal(JsonValueKind.Null, people[1].GetProperty("usage").ValueKind);
+        Assert.DoesNotContain("usage", await a.Client.GetStringAsync("/api/ai/chat"));
+    }
 }
