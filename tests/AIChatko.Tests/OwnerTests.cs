@@ -2,6 +2,7 @@ using AIChatko.Owner;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "OwnerLogin")]
 public class OwnerTests : IDisposable
 {
     private readonly TestBed bed = new();

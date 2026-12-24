@@ -4,6 +4,7 @@ using static AIChatko.Tests.TestBed;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "Chat")]
 public class LimitTests : IDisposable
 {
     private readonly TestBed bed = new();

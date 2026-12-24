@@ -3,6 +3,7 @@ using static AIChatko.Tests.TestBed;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "Chat")]
 public class WaitingTests : IDisposable
 {
     private static readonly TimeSpan Full = TimeSpan.FromSeconds(25);

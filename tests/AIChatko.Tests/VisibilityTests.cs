@@ -3,6 +3,7 @@ using static AIChatko.Tests.TestBed;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "Chat")]
 public class VisibilityTests : IDisposable
 {
     private readonly TestBed bed = new();

@@ -5,6 +5,7 @@ using System.Text.Json;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "AiAccess")]
 public class AiHttpTests : IDisposable
 {
     private readonly TestApp app = new();

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "OwnerLogin")]
 public class OwnerHttpTests : IDisposable
 {
     private readonly TestApp app = new();

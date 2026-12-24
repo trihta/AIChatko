@@ -4,6 +4,7 @@ using static AIChatko.Tests.TestBed;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "AiAccess")]
 public class InviteServiceTests : IDisposable
 {
     private readonly TestBed bed = new();

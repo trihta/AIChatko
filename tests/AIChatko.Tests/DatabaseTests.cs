@@ -2,6 +2,7 @@ using AIChatko.Data;
 
 namespace AIChatko.Tests;
 
+[Trait("Domain", "Storage")]
 public class DatabaseTests : IDisposable
 {
     private readonly TempDir dir = new();
