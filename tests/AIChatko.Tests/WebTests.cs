@@ -134,4 +134,18 @@ public class WebTests : IDisposable
         await owner.PostAsync("/api/owner/logout", null).Json();
         Assert.Null(await reader.ReadLineAsync(limit.Token));
     }
+
+    [Fact]
+    public void Message_time_is_the_send_time_for_both_senders()
+    {
+        using var bed = new TestBed();
+        var id = bed.Chats.CreateChat("Test", ChatMode.Shared);
+        var ai = bed.Invite(id, "Atlas");
+        var now = bed.Clock.GetUtcNow();
+        Assert.Equal(now, bed.Chats.SendAsAi(ai, TestBed.Msg("answer")).SentAt);
+        Assert.Equal(now, bed.Chats.SendAsOwner(id, TestBed.Msg("question")).SentAt);
+        bed.Chats.SetPause(id, 17);
+        bed.Restart();
+        Assert.Equal(17, bed.Chats.GetChat(id).PauseAfter);
+    }
 }
