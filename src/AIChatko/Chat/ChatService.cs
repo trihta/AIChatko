@@ -270,7 +270,7 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
         var start = clock.GetTimestamp();
         var limit = wait < MaxWait ? wait : MaxWait;
 
-        using var waiter = signal.Subscribe(caller.ChatId, caller.ParticipantId);
+        using var waiter = signal.Subscribe(caller.ChatId, caller.ParticipantId, caller.Generation);
         while (true)
         {
             var changed = waiter.Changed; // before reading, so a message arriving in between is noticed

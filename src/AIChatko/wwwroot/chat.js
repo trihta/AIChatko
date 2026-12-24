@@ -8,7 +8,10 @@ const chat = () => '/chats/' + selected
 const draft = () => drafts.get(selected)
 const option = (title, value) => new Option(title,value)
 
+let leaving = false
 function leave() {
+    if (leaving) return
+    leaving = true
     source?.close()
     drafts.clear()
     $('link').value = ''
@@ -16,7 +19,7 @@ function leave() {
     location.reload()
 }
 function error(e) {
-    if (!document.body.childElementCount) return
+    if (leaving) return
     const box = $('error')
     ;(document.querySelector('dialog[open]:last-of-type') || [...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(box)
     box.textContent = e.message.replaceAll('_',' ')
@@ -40,9 +43,10 @@ async function request(path, method = 'GET', body) {
         body:body ? JSON.stringify(body) : undefined
     })
     const text = await response.text()
+    if (leaving) throw new Error('Session ended')
     const result = text ? JSON.parse(text) : {}
     if (!response.ok) {
-        if (response.status === 401 && source) leave()
+        if (response.status === 401 && source && result.error === 'login_required') leave()
         const delay = Number(response.headers.get('Retry-After'))
         throw Object.assign(new Error(result.error + (delay ? ' · retry in ' + delay + 's' : '')),
             {status:response.status, delay})
@@ -145,6 +149,7 @@ async function reconcile() {
     } while (true)
 }
 async function refresh() {
+    if (leaving) return
     pending = true
     if (running) return
     running = true
@@ -155,15 +160,18 @@ async function refresh() {
         }
         if (source?.readyState === EventSource.OPEN) $('live').textContent = 'Live'
     } catch(e) {
+        if (leaving) return
         $('live').textContent = 'Reconnecting…'
         setTimeout(refresh, 2000)
     } finally { running = false }
 }
 function connect() {
+    if (leaving) return
     source?.close()
     source = new EventSource('/api/owner/events')
     source.onmessage = refresh
     source.onerror = () => {
+        if (leaving) return
         $('live').textContent = 'Reconnecting…'
         refresh()
         if (source.readyState === EventSource.CLOSED) setTimeout(connect,3000)
