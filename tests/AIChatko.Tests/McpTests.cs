@@ -111,4 +111,189 @@ public class McpTests : IDisposable
             answers.Add((await Refused(client, tool, tool == "send_message" ? new { invite, sendId = "1", text = "x" } : new { invite })).ToString());
         Assert.Contains("\"invite_invalid\"", Assert.Single(answers.Distinct()));
     }
+
+    // ---- Reading and waiting ----
+
+    private static NewMessage Msg(string text, string? to = null) => new(Guid.NewGuid().ToString(), text, to);
+    private static string[] Texts(JsonElement page) => page.GetProperty("messages").EnumerateArray().Select(m => m.Text("text")).ToArray();
+    private static Task<T> Soon<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(15));
+
+    private async Task Waiting(int count, Task? wait = null)
+    {
+        for (var i = 0; Get<ChatSignal>().Waiting != count && wait is not { IsCompleted: true }; i++)
+        {
+            Assert.True(i < 1500, "The number of waits was not reached within 15 seconds.");
+            await Task.Delay(10);
+        }
+        await Task.Delay(50);
+    }
+
+    [Fact]
+    public async Task Reading_continues_from_the_marker_with_readable_letters()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Invite(chat, "Ana");
+        Chats.SendAsOwner(chat, Msg("Živjo <b>&"));
+        await using var client = await Connect();
+        var (_, raw) = await Raw(client, "wait_for_messages", new { invite = ana.Secret, wait = 0 });
+        Assert.Contains("Živjo <b>&", raw);
+        var page = JsonDocument.Parse(raw).RootElement;
+        Assert.Equal("Owner", page.GetProperty("messages")[0].Text("from"));
+        Assert.False(page.GetProperty("more").GetBoolean());
+        Chats.SendAsOwner(chat, Msg("next"));
+        Assert.Equal(["next"], Texts(await Call(client, "wait_for_messages", new { invite = ana.Secret, after = page.Text("marker"), wait = 0 })));
+    }
+
+    [Fact]
+    public async Task Message_during_a_wait_is_returned_at_once()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Invite(chat, "Ana");
+        await using var client = await Connect();
+        var wait = Call(client, "wait_for_messages", new { invite = ana.Secret });
+        await Waiting(1, wait);
+        Assert.False(wait.IsCompleted);
+        Chats.SendAsOwner(chat, Msg("hi"));
+        Assert.Equal(["hi"], Texts(await Soon(wait)));
+    }
+
+    [Fact]
+    public async Task Quiet_wait_ends_after_25_seconds_with_the_same_marker()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        var marker = (await Call(client, "wait_for_messages", new { invite = ana.Secret, wait = 0 })).Text("marker");
+        var wait = Call(client, "wait_for_messages", new { invite = ana.Secret, after = marker, wait = 600 });
+        await Waiting(1, wait);
+        app.Clock.Advance(TimeSpan.FromSeconds(24));
+        await Task.Delay(100);
+        Assert.False(wait.IsCompleted);
+        app.Clock.Advance(TimeSpan.FromSeconds(1));
+        var page = await Soon(wait);
+        Assert.Empty(Texts(page));
+        Assert.Equal(marker, page.Text("marker"));
+    }
+
+    [Fact]
+    public async Task Newer_wait_replaces_the_older_one()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using McpClient first = await Connect(), second = await Connect();
+        var older = Refused(first, "wait_for_messages", new { invite = ana.Secret });
+        await Waiting(1, older);
+        var newer = Raw(second, "wait_for_messages", new { invite = ana.Secret });
+        var refusal = await Soon(older);
+        Assert.Equal("wait_replaced", refusal.Text("error"));
+        Assert.Contains("another session", refusal.Text("help"));
+        Assert.False(newer.IsCompleted);
+        app.Clock.Advance(TimeSpan.FromSeconds(25));
+        Assert.False((await Soon(newer)).Failed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revoking_or_renewing_ends_a_wait(bool renew)
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        var wait = Refused(client, "wait_for_messages", new { invite = ana.Secret });
+        await Waiting(1, wait);
+        Get<InviteService>().Revoke(ana.Id);
+        if (renew) Get<InviteService>().Renew(ana.Id, 7);
+        Assert.Equal("invite_invalid", (await Soon(wait)).Text("error"));
+    }
+
+    [Fact]
+    public async Task Shutdown_ends_a_wait()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        var wait = Refused(client, "wait_for_messages", new { invite = ana.Secret });
+        await Waiting(1, wait);
+        Get<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
+        var refusal = await Soon(wait);
+        Assert.Equal(("shutting_down", 5), (refusal.Text("error"), refusal.GetProperty("retryAfterSeconds").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Client_that_leaves_frees_its_wait()
+    {
+        var ana = Invite(Chats.CreateChat("S", ChatMode.Shared), "Ana");
+        await using var client = await Connect();
+        using var stop = new CancellationTokenSource();
+        var wait = client.CallToolAsync("wait_for_messages", new Dictionary<string, object?> { ["invite"] = ana.Secret },
+            cancellationToken: stop.Token).AsTask();
+        await Waiting(1, wait);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+        await Waiting(0);
+    }
+
+    [Fact]
+    public async Task Marker_of_another_ai_is_refused()
+    {
+        var chat = Chats.CreateChat("P", ChatMode.Private);
+        (long, string Secret) ana = Invite(chat, "Ana"), bor = Invite(chat, "Bor");
+        await using var client = await Connect();
+        var marker = (await Call(client, "wait_for_messages", new { invite = bor.Secret, wait = 0 })).Text("marker");
+        Assert.Equal("marker_invalid", (await Refused(client, "wait_for_messages", new { invite = ana.Secret, after = marker, wait = 0 })).Text("error"));
+    }
+
+    // A control character takes six characters in JSON, so the limit must count what is really sent.
+    [Theory]
+    [InlineData('x', 32_000)]
+    [InlineData('\n', 20_000)]
+    [InlineData('\u0001', 9_000)]
+    public async Task Long_history_is_split_into_pages_an_app_can_take(char letter, int length)
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Invite(chat, "Ana");
+        var sent = Enumerable.Range(0, 7).Select(i => i + new string(letter, length)).ToArray();
+        foreach (var text in sent) Chats.SendAsOwner(chat, Msg(text));
+        await using var client = await Connect();
+        var received = new List<string>();
+        string? after = null;
+        for (var more = true; more;)
+        {
+            var (failed, raw) = await Raw(client, "wait_for_messages", new { invite = ana.Secret, after, wait = 0 });
+            Assert.False(failed, raw);
+            Assert.InRange(raw.Length, 1, 70_000);
+            var page = JsonDocument.Parse(raw).RootElement;
+            received.AddRange(Texts(page));
+            (after, more) = (page.Text("marker"), page.GetProperty("more").GetBoolean());
+            Assert.True(received.Count <= sent.Length);
+        }
+        Assert.Equal(sent, received);
+    }
+
+    [Fact]
+    public async Task Message_larger_than_a_page_arrives_alone_and_complete()
+    {
+        Get<Settings>().Save(Settings.Defaults with { MessageBytes = 131_072 });
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Invite(chat, "Ana");
+        var large = new string('x', 100_000);
+        Chats.SendAsOwner(chat, Msg("before"));
+        Chats.SendAsOwner(chat, Msg(large));
+        Chats.SendAsOwner(chat, Msg("after"));
+        await using var client = await Connect();
+        string? after = null;
+        foreach (var (text, more) in new[] { ("before", true), (large, true), ("after", false) })
+        {
+            var page = await Call(client, "wait_for_messages", new { invite = ana.Secret, after, wait = 0 });
+            Assert.Equal([text], Texts(page));
+            Assert.Equal(more, page.GetProperty("more").GetBoolean());
+            after = page.Text("marker");
+        }
+    }
+
+    [Fact]
+    public void Https_pages_keep_their_size()
+    {
+        var chat = Chats.CreateChat("S", ChatMode.Shared);
+        var ana = Get<InviteService>().Authenticate(Invite(chat, "Ana").Secret);
+        for (var i = 0; i < 7; i++) Chats.SendAsOwner(chat, Msg(new string('x', 32_000)));
+        Assert.Equal(7, Chats.ReadAsAi(ana, null).Messages.Count);
+    }
 }
