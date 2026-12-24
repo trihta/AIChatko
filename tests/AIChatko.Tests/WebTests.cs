@@ -54,4 +54,43 @@ public class WebTests : IDisposable
         await owner.PutAsJsonAsync(url, new { pauseAfter = (int?)null }).Json();
         Assert.Equal(3, (await owner.GetAsync(path).Json()).GetProperty("pauseAfter").GetInt32());
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Renew_once_preserving_visibility_without_reviving_old_requests(bool revoke)
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        await owner.PostAsJsonAsync(path + "/messages", Send("before")).Json();
+        var a = await Invite(owner, path);
+        var caller = app.Services.GetRequiredService<InviteService>().Authenticate(a.Secret);
+        var url = "/api/owner/invites/" + a.Id;
+        var renew = url + "/renew";
+        await owner.PostAsJsonAsync(renew, new { days = 1 }).Json(HttpStatusCode.Conflict);
+        var message = Send("my answer");
+        await a.Client.PostAsJsonAsync(Messages, message).Json();
+        var marker = (await a.Client.GetAsync(Messages).Json()).Text("marker");
+        if (revoke) await owner.DeleteAsync(url).Json();
+        else
+        {
+            app.Clock.Advance(TimeSpan.FromDays(7));
+            owner = await app.LoggedIn();
+        }
+        await owner.PostAsJsonAsync(path + "/messages", Send("away")).Json();
+        await owner.PostAsJsonAsync(renew, new { days = 91 }).Json(HttpStatusCode.BadRequest);
+        var pair = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => owner.PostAsJsonAsync(renew, new { days = 1 })));
+        Assert.Single(pair, x => x.StatusCode == HttpStatusCode.Conflict);
+        var fresh = await pair.Single(x => x.IsSuccessStatusCode).Json();
+        Assert.Equal(a.Id, fresh.GetProperty("id").GetInt64());
+        var client = app.Ai(fresh.Text("link").Split('/').Last());
+        Assert.Equal("Atlas", (await client.GetAsync("/api/ai/chat").Json()).Text("you"));
+        await a.Client.GetAsync(Messages).Json(HttpStatusCode.Unauthorized);
+        var chats = app.Services.GetRequiredService<ChatService>();
+        Assert.Throws<ChatException>(() => chats.ReadAsAi(caller, null));
+        Assert.Throws<ChatException>(() => chats.SendAsAi(caller, new NewMessage("id", "old", null)));
+        await client.PostAsJsonAsync(Messages, message).Json();
+        Assert.Equal(2, (await client.GetAsync(Messages).Json()).GetProperty("messages").GetArrayLength());
+        Assert.Equal("away", (await client.GetAsync(Messages + "?after=" + Uri.EscapeDataString(marker)).Json()).GetProperty("messages")[0].Text("text"));
+    }
 }
