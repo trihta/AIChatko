@@ -38,13 +38,13 @@ Recorded 2026-12-24, before any test or code.
 
 ## Candidate and checks
 
-No candidate yet. Version 1. No storage change is planned, so existing data and HTTPS clients stay compatible.
+Implementation on work/003-mcp-connector, not yet the merge candidate. That one follows after integrating 002.1. Version 1. No storage change, so existing data and HTTPS clients stay compatible and the previous build can run on the same data.
 
 | Check | Status | Candidate | Evidence, exclusions and gaps |
 |---|---|---|---|
 | Baseline suite | passed | a72a5a2 | 124 of 124 in the author workspace, SDK 10.0.405, Chrome, 2026-12-24 |
-| Full suite | pending | | |
-| Required scans | pending | | |
+| Full suite | passed | c3f8010 | [Run 51662985239](https://github.com/trihta/AIChatko/actions/runs/51662985239). 159 tests, 35 of them new. Repeat on the integrated candidate |
+| Required scans | passed | c3f8010 | Same run: packages and both secret scans, no exclusions. Repeat on the integrated candidate |
 | Real AI sessions | pending | | Claude and ChatGPT apps on the public server after step 4. Not possible in 003 |
 | Integration of approved main with 002.1 | pending | | Repeat every check on the integrated candidate |
 | Independent review | pending | | On the integrated candidate, in docs/reviews/003-review.md |
@@ -62,3 +62,30 @@ No candidate yet. Version 1. No storage change is planned, so existing data and 
 - **Plan:** approved with the recommended choices for decisions 3, 4 and 5.
 - **Decision 1:** no tunnel. The real test uses the chat apps against the public server. Deployment is step 4 and is not authorized here, and E6 and N2 still have to be closed first. Author's reading, to be corrected by Tilen if wrong: 003 therefore closes with the real-session test open, and step 4 must include it.
 - **Decision 2:** ChatGPT Pro. According to OpenAI's help page it can read through a custom connector but not write. The server test must check this. `send_message` stays marked as a write.
+
+### Run history
+
+| Commit | Status | GitHub Actions | Scope or reason |
+|---|---|---|---|
+| cd39931 | passed | [Run 51661194641](https://github.com/trihta/AIChatko/actions/runs/51661194641) | Work item and plan |
+| c0ce853 | failed as intended | [Run 51662196075](https://github.com/trihta/AIChatko/actions/runs/51662196075) | Joining tests, `/mcp` missing |
+| 49bd274 | failed as intended | [Run 51662410498](https://github.com/trihta/AIChatko/actions/runs/51662410498) | Joining works. Reading, waiting and page tests fail |
+| 7674306 | failed as intended | [Run 51662649366](https://github.com/trihta/AIChatko/actions/runs/51662649366) | Reading works. Sending, broken calls, logs and join text fail |
+| a217fd0 | passed | [Run 51662908520](https://github.com/trihta/AIChatko/actions/runs/51662908520) | All tools |
+| c3f8010 | passed | [Run 51662985239](https://github.com/trihta/AIChatko/actions/runs/51662985239) | README |
+
+Some tests passed when first run, because existing rules or the library already covered them: unchanged HTTPS page size, protocol versions 2025-06-18, 2025-11-25 and 2026-07-28, and access only through the invite argument.
+
+### Findings during implementation
+
+- The approved page budget counted raw text. JSON escaping can make a text six times larger, so the budget counts the size actually sent. The approved number is unchanged.
+- At its most detailed log level the MCP library writes whole calls, including message text. A log filter prevents this, as already done for ASP.NET Core, and a test covers it.
+- The author ran the built app on a local port and called all three tools with the official MCP Inspector and synthetic data. The invite secret was not in the log.
+
+## Handover · 2026-12-24
+
+- **002.1 at 2659a27, still in development:** a trial merge had no text conflicts. The combined tree was tested only in a temporary copy, and neither branch was changed. Result in the external handover.
+- **Could affect 002.1:** `ChatService.WaitAsAi` has a new overload with a page budget. Existing signatures and HTTPS behavior are unchanged. `Products.JoinInstructions` has new text for the two apps.
+- **Next, after 002.1 is merged:** integrate the approved main, change the Settings line "unavailable until step 3", update the README status, repeat all checks, then independent review on that commit.
+- **Known limits:** one message made mostly of control characters can exceed Claude's result limit on its own. Claude Code counts tokens, so a full page in a language with many tokens per word may come close to its limit.
+- **For step 4:** close E6 and N2 first. The address in invite links and join text follows the request, so it is only right behind the HTTPS proxy once E6 is solved. The proxy must allow 25-second requests and must not log bodies of `/mcp`. Then test the real Claude and ChatGPT apps, including whether ChatGPT Pro can send.
