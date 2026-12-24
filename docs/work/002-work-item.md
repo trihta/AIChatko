@@ -34,8 +34,8 @@ Implementation on work/002-web-app. No release or deployment. Version 1. Preserv
 
 | Check | Status | Candidate | Evidence, exclusions and gaps |
 |---|---|---|---|
-| Full suite | pending | Frozen branch tip | See chronological run history below. Record the frozen tip check outside the commit |
-| Required scans | pending | Exact candidate | Release build, full suite, package and both secret scans. No exclusions. Link each result |
+| Release build, JS syntax, full suite | passed | b2f8d27 | [Run 51623326298](https://github.com/trihta/AIChatko/actions/runs/51623326298) including real Chrome. Recheck exact tip after records |
+| Required scans | passed | b2f8d27 | [Run 51623326298](https://github.com/trihta/AIChatko/actions/runs/51623326298) packages and both secret scans. No exclusions. Recheck exact tip after records |
 | Independent review | pending | Whole branch | Fresh non-contributor to record separate security and organization conclusions in docs/reviews/002-review.md |
 
 ## Decision and handover
@@ -47,7 +47,7 @@ Implementation on work/002-web-app. No release or deployment. Version 1. Preserv
 
 ## Implementation log
 
-2026-12-24 · Tilen approved the screens, six decisions and implementation plan at 7d5b496 in the project conversation (“I do darlin”). Implementation authorized on the work branch only. No merge authorization.
+2026-12-24 · Tilen approved the screens, six decisions and implementation plan at 7d5b496 in the project conversation. Implementation authorized on the work branch only. No merge authorization.
 
 ### Run history
 
@@ -73,5 +73,20 @@ All links are push runs. A failed run can include several pending features. Each
 | 0d3b6d7 | failed | [Run 51622242546](https://github.com/trihta/AIChatko/actions/runs/51622242546) | Fixed syntax. Browser reads invite too early |
 | 27cb0b6 | failed | [Run 51622340542](https://github.com/trihta/AIChatko/actions/runs/51622340542) | Wait for invite dialog and expand coverage. Playwright string evaluation blocked by CSP |
 | 3b0655b | failed | [Run 51622583700](https://github.com/trihta/AIChatko/actions/runs/51622583700) | Use locator assertion with CSP intact. Browser completed logout but reported a script error. |
+| 8ad6d3e | failed | [Run 51622887145](https://github.com/trihta/AIChatko/actions/runs/51622887145) | Stale authentication displaced the renewed wait. Browser completed successfully |
+| 6a941cd | passed | [Run 51623196858](https://github.com/trihta/AIChatko/actions/runs/51623196858) | Guard wait generation and pending callbacks during logout |
+| b2f8d27 | passed | [Run 51623326298](https://github.com/trihta/AIChatko/actions/runs/51623326298) | Chrome commits a message, loses its acknowledgement and repeats the identical request |
 
 2026-12-24 · Additional boundary before repair. A wait authenticated before renewal but registered after the new AI began waiting must fail as invite_invalid and leave the new wait intact. The browser must sign out without errors from pending callbacks.
+
+## Current handover · 2026-12-24
+
+The implementation is on work/002-web-app only. Tilen will arrange the independent review. No release, outside delivery, deployment, stored-data operation or merge is approved.
+
+- Review against main @ 3b3141666faa82f558a804ebd7cea4ce7cdb0bc3. Give the fresh reviewer the approved brief, plan and code before author conclusions. Record scope, counts, reviewer identity, evidence and separate security and organization conclusions using aeiv/forms/review.md. Include all changes, including 001's handover, tests and workflow. Exclusions none. No outstanding prior merges or lines. High and the Standard 1,000-line trigger both apply.
+- Check browser and API behavior together. Include private addressing, invite expiry and rotation while waiting, origin checks, usage provenance, session end, reconnect, deleted chats, untrusted text, mobile controls and pause inheritance.
+- The web test step uses Chrome and a local Kestrel server with synthetic data. The .NET SDK and local Chromium executable were unavailable in the author workspace. GitHub Actions provides executable evidence. The browser test checks Settings version 1 and the storage test checks the CLI. No image built.
+- No separate online readiness claim. E6 and N2 block going online. Step 4 also owns R1 and rehearsed recovery before real data. Roll back synthetic development only as documented in the README. Do not send real chats or links to any provider.
+- The exact tip's run and diff counts go in the handoff outside this commit. Any follow-up commit including review records needs its own checks and a new exact SHA decision. Wait for Tilen's independent review and explicit merge approval.
+
+The browser reported a script error once at 3b0655b without a captured cause. It did not recur at 8ad6d3e before the defensive logout change. Later runs include phase diagnostics. Do not treat the original cause as proven. Browser coverage includes canceling deletion. The API suite covers deletion, but confirming it through the UI is still a manual review case.
