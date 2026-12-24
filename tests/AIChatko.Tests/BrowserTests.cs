@@ -1,0 +1,76 @@
+using AIChatko.Chat;
+using AIChatko.Owner;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
+
+namespace AIChatko.Tests;
+
+[Trait("Domain", "Web")]
+public class BrowserTests
+{
+    [Fact]
+    public async Task Owner_workflow_with_live_private_messages_and_phone_layout()
+    {
+        using var dir = new TempDir();
+        await using var server = new WebApplicationFactory<Program>().WithWebHostBuilder(
+            builder => builder.UseSetting("DataDir", dir.Path));
+        server.UseKestrel(0);
+        using var client = server.CreateClient();
+        server.Services.GetRequiredService<OwnerAccount>().Create("owner", TestApp.Password);
+        using var driver = await Playwright.CreateAsync();
+        await using var browser = await driver.Chromium.LaunchAsync(new() { Channel = "chrome" });
+        var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1366, Height = 820 } });
+        var unexpected = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.PageError += (_, _) => unexpected.Enqueue("script error");
+        await page.RouteAsync("**/*", async route =>
+        {
+            if (new Uri(route.Request.Url).Authority == client.BaseAddress!.Authority) await route.ContinueAsync();
+            else { unexpected.Enqueue("external fetch"); await route.AbortAsync(); }
+        });
+        page.SetDefaultTimeout(8000);
+        await page.GotoAsync(client.BaseAddress!.AbsoluteUri, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await page.FillAsync("#username", "owner");
+        await page.FillAsync("#password", TestApp.Password);
+        await page.PressAsync("#password", "Enter");
+        await page.ClickAsync("#newChat");
+        await page.FillAsync("#title", "Design");
+        await page.CheckAsync("#private");
+        await page.ClickAsync("#create");
+        await page.ClickAsync("#invite");
+        await page.FillAsync("#name", "Atlas");
+        await page.ClickAsync("#issue");
+        var link = await page.InputValueAsync("#link");
+        var ai = server.Services.GetRequiredService<InviteService>().Authenticate(link.Split('/').Last());
+        await page.ClickAsync("#done");
+        await page.SelectOptionAsync("#to", "Atlas");
+        await page.FillAsync("#draft", "Question");
+        await page.ClickAsync("#send");
+        await page.GetByText("Question", new() { Exact = true }).WaitForAsync();
+        var chats = server.Services.GetRequiredService<ChatService>();
+        var hostile = "**Reply** <script>alert(1)</script> ![x](https://example.invalid/x)";
+        chats.SendAsAi(ai, TestBed.Msg(hostile));
+        await page.Locator("#messages strong").Filter(new() { HasText = "Reply" }).First.WaitForAsync();
+        Assert.Equal(0, await page.Locator("#messages img, #messages script").CountAsync());
+        await page.Context.SetOfflineAsync(true);
+        for (int i = 0; i < 201; i++) chats.SendAsOwner(ai.ChatId, TestBed.Msg("Batch " + i));
+        await page.Context.SetOfflineAsync(false);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await page.GetByText("Batch 200", new() { Exact = true }).WaitForAsync();
+        Assert.Equal(203, await page.Locator("#messages article").CountAsync());
+        await page.SetViewportSizeAsync(375, 740);
+        await page.ClickAsync("#people");
+        await page.ClickAsync("#options");
+        await page.ClickAsync("#deleteChat");
+        await page.ClickAsync("#cancelDelete");
+        Assert.Single(chats.ListChats());
+        await page.Keyboard.PressAsync("Escape");
+        await page.Keyboard.PressAsync("Escape");
+        await page.ClickAsync("#menu");
+        await page.ClickAsync("#settings");
+        Assert.Contains("Version 1", await page.InnerTextAsync("dialog[open]"));
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.Empty(unexpected);
+    }
+}
