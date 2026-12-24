@@ -48,17 +48,35 @@ public class LiveBrowserTests
         await page.Clock.InstallAsync();
         await page.EvaluateAsync("""
             () => {
+                const real = window.fetch
+                window.started = window.finished = 0
+                window.fetch = async (...args) => {
+                    window.started++
+                    const response = await real(...args)
+                    const read = response.text.bind(response)
+                    response.text = async () => {
+                        const text = await read()
+                        window.finished++
+                        return text
+                    }
+                    return response
+                }
+                window.streams = []
                 window.EventSource = class extends EventTarget {
                     static OPEN = 1
                     readyState = 0
-                    constructor() { super(); window.attempt = this }
+                    constructor() { super(); window.streams.push(this) }
                     close() { this.readyState = 2 }
                 }
                 window.dispatchEvent(new Event('online'))
             }
             """);
-        await page.Clock.FastForwardAsync(31000);
-        Assert.Equal(2, await page.EvaluateAsync<int>("() => window.attempt.readyState"));
+        // Chats, details and history must finish, or their own 15-second limit would close the stream.
+        await page.WaitForFunctionAsync("() => window.finished >= 3 && window.finished === window.started");
+        await page.Clock.FastForwardAsync(20000);
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => window.streams[0].readyState"));
+        await page.Clock.FastForwardAsync(11000);
+        Assert.Equal(2, await page.EvaluateAsync<int>("() => window.streams[0].readyState"));
         await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…");
     });
 
@@ -172,8 +190,14 @@ public class LiveBrowserTests
                 window.dispatchEvent(new Event('online'))
             }
             """);
+        // Let each attempt settle before moving the clock again. The exact count is asserted below.
+        var expected = 1;
+        await page.WaitForFunctionAsync("count => window.attempts >= count", expected);
         foreach (var seconds in new[] { 2, 4, 8, 16 })
+        {
             await page.Clock.FastForwardAsync(seconds * 1000 + 5);
+            await page.WaitForFunctionAsync("count => window.attempts >= count", ++expected);
+        }
         Assert.Equal(5, await page.EvaluateAsync<int>("() => window.attempts"));
         await page.EvaluateAsync("""
             () => {
@@ -257,20 +281,32 @@ public class LiveBrowserTests
     public Task Silent_open_stream_expires_without_a_native_error() => Run(async (page, _, _, _) =>
     {
         await page.Clock.InstallAsync();
+        // Only the first stream opens, so a later retry cannot restore Live before the assertion.
         await page.EvaluateAsync("""
             () => {
+                window.streams = []
                 window.EventSource = class {
                     static OPEN = 1
-                    readyState = 1
-                    constructor() { queueMicrotask(() => this.onmessage?.({data:'sync'})) }
+                    readyState = 0
+                    constructor() {
+                        if (window.streams.push(this) > 1) return
+                        this.readyState = 1
+                        queueMicrotask(() => this.onmessage?.({data:'sync'}))
+                    }
                     addEventListener() {}
                     close() { this.readyState = 2 }
                 }
                 window.dispatchEvent(new Event('online'))
             }
             """);
-        await page.Clock.FastForwardAsync(31000);
-        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…", new() { Timeout = 1200 });
+        // Live means that every read has finished, so only the missing heartbeats can end this stream.
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+        await page.Clock.FastForwardAsync(20000);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Live");
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.streams[0].readyState"));
+        await page.Clock.FastForwardAsync(11000);
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…");
+        Assert.Equal(2, await page.EvaluateAsync<int>("() => window.streams[0].readyState"));
     });
 
     [Fact]
