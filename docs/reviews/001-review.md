@@ -4,7 +4,7 @@ Profile main @ 885d926 · core pin db082a5 · level Standard · trigger: High-ri
 
 | Proposed candidate | Work ID | Risk | Coverage status |
 |---|---|---|---|
-| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Final recheck: pending |
+| Branch `work/001-chat-service`, whole branch against main | [001](../work/001-work-item.md) | High | First pass at 7994daa: failed. Second pass at 0164ff6: security passed, organization failed. Final recheck at 96dd2fe: both passed |
 
 No merges are outstanding. No files were excluded.
 
@@ -52,3 +52,21 @@ F1 to F4 and F6 to F13 were confirmed as fixed, except for the remainders below.
 | N6 | Minor | Work item details missing | Fixed |
 | N7 | Minor | Queued logins could hold large bodies in memory | Fixed, tested |
 | N8 | Minor | `wait_replaced` could mislead a single AI | Wording changed |
+
+## Final recheck, commit 96dd2fe
+
+Limited to the changes since 0164ff6. Conclusions are for the whole branch.
+
+| Conclusion | Status | Reason |
+|---|---|---|
+| Security | passed | For step 1, with nothing deployed. Not a clearance for deployment |
+| Project organization | passed | N1 fixed, records are enough to continue |
+
+| ID | Severity | Finding still open |
+|---|---|---|
+| N2 | Important before deployment | Login flood, for step 4 |
+| R1, rest of N3 | Minor | After a deletion while another program reads the database, the text stays in the write-ahead log until the next chat deletion or a clean shutdown, and nothing reports it. For step 4: check the result, log a warning without content and retry |
+| N4 | Minor | Test for missed messages depends on timing |
+| F5, F11 | Minor | Questions for Tilen |
+
+The reviewer sees no need for another code review if only records in `docs/` change after 96dd2fe.

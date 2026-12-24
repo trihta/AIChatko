@@ -65,7 +65,7 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 | Real server | passed | Login, invite, waiting, oversized input and shutdown (0.1 s with one waiting AI). No secret in the log |
 | Vulnerable package scan | passed | No known vulnerabilities in app or tests |
 | Secret scan (gitleaks) | blocked | Needs `sum.golang.org` to verify the scanner download |
-| Independent review | pending | See [review 001](../reviews/001-review.md). Final recheck of the last fixes is open |
+| Independent review | passed | See [review 001](../reviews/001-review.md). Security and project organization passed at 96dd2fe, for step 1 only |
 
 **Login flood**, 2 processor cores, attackers on changing addresses:
 
@@ -78,7 +78,7 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 ## Known risks
 
 - A flood larger than the queue still blocks new logins, but not existing ones. A sender with a large IPv6 block can do this alone, at about 25 tries per second. Password changes are affected too. Step 4 must limit connections before they reach the app and count larger IPv6 blocks together.
-- If another program is reading the database during a deletion, the text can stay in the write-ahead log for a while. Step 4 must keep backup from causing this.
+- If another program is reading the database during a deletion, the text stays in the write-ahead log until the next chat deletion or a clean shutdown. Step 4 must keep backup from causing this.
 - `WaitingTests.Disconnected_client_leaves_nothing_waiting` failed once on commit f08279d. The cause was not found: about 100 later runs passed and attempts to provoke it did not succeed. Its real-time limit was raised from 1 to 15 seconds, and the helper now reports a late start clearly, which the reviewer considers the likely cause. Keep the full output if it fails again.
 - Join instructions have not been tried with a real AI session.
 
@@ -88,4 +88,4 @@ Checks ran on commit `4da6d9b8d40fd6f86626c3692ce57bd62fe010ac`. Later commits o
 - Specialist approval: not required
 - Questions for Tilen: review findings F5 (logout) and F11 (inviting the same AI again)
 - Owner decision: pending
-- Next safe action: finish the final recheck and the gitleaks scan, then ask Tilen to decide on the exact commit
+- Next safe action: complete the gitleaks scan, then ask Tilen to decide on the exact commit
