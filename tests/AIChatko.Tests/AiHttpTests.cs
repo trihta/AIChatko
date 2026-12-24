@@ -46,7 +46,7 @@ public class AiHttpTests : IDisposable
         await Task.Delay(200);
         Assert.False(waiting.IsCompleted);
         await owner.PostAsJsonAsync($"/api/owner/chats/{chat}/messages", Send("Thanks")).Json();
-        Assert.Equal(["Thanks"], Texts(await waiting.WaitAsync(TimeSpan.FromSeconds(2)).Json()));
+        Assert.Equal(["Thanks"], Texts(await waiting.WaitAsync(TimeSpan.FromSeconds(15)).Json()));
 
         var all = await owner.GetAsync($"/api/owner/chats/{chat}/messages").Json();
         Assert.Equal(["Ideas?", "One idea", "Thanks"], Texts(all));

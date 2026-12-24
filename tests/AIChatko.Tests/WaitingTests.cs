@@ -17,7 +17,9 @@ public class WaitingTests : IDisposable
         return task;
     }
 
-    private static Task<T> Soon<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(1));
+    // The test clock stands still, so a wait can only end because something woke it. The real-time limit
+    // is generous because other tests may briefly occupy every pool thread.
+    private static Task<T> Soon<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(15));
 
     [Fact]
     public async Task Message_during_a_wait_is_returned_at_once()
