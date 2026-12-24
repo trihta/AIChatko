@@ -43,6 +43,26 @@ public class LiveBrowserTests
     }
 
     [Fact]
+    public Task Silent_connect_attempt_is_closed_after_two_missed_beats() => Run(async (page, _, _, _) =>
+    {
+        await page.Clock.InstallAsync();
+        await page.EvaluateAsync("""
+            () => {
+                window.EventSource = class extends EventTarget {
+                    static OPEN = 1
+                    readyState = 0
+                    constructor() { super(); window.attempt = this }
+                    close() { this.readyState = 2 }
+                }
+                window.dispatchEvent(new Event('online'))
+            }
+            """);
+        await page.Clock.FastForwardAsync(31000);
+        Assert.Equal(2, await page.EvaluateAsync<int>("() => window.attempt.readyState"));
+        await Assertions.Expect(page.Locator("#live")).ToHaveTextAsync("Reconnecting…");
+    });
+
+    [Fact]
     public Task Invalid_current_password_keeps_session_and_draft() => Run(async (page, _, _, _) =>
     {
         await page.FillAsync("#draft", "local draft");

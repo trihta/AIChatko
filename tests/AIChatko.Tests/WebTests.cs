@@ -25,6 +25,34 @@ public class WebTests : IDisposable
     }
 
     [Fact]
+    public async Task Long_visible_history_estimate_fits_owner_request_timeout()
+    {
+        var owner = await app.LoggedIn();
+        var path = await Create(owner);
+        await Invite(owner, path);
+        var id = long.Parse(path.Split('/').Last(), System.Globalization.CultureInfo.InvariantCulture);
+        // Seed an existing 40 MB history in one transaction. Include a NUL in every tenth message.
+        using (var db = app.Services.GetRequiredService<AIChatko.Data.Database>().Open())
+        using (var command = db.CreateCommand())
+        {
+            command.CommandText = """
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+                INSERT INTO message(id, chat_id, to_owner, text, send_id, sent_at)
+                SELECT lower(hex(randomblob(16))), $chat, 0,
+                    CASE WHEN i%10=0 THEN char(0)||substr($body,2) ELSE $body END, 'seed-'||i, i FROM n
+                """;
+            command.Parameters.AddWithValue("$chat", id);
+            command.Parameters.AddWithValue("$body", new string('x', 4000));
+            command.ExecuteNonQuery();
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var details = await owner.GetAsync(path).Json();
+        watch.Stop();
+        Assert.Equal(10_000_000, details.GetProperty("participants")[0].GetProperty("estimatedTokens").GetInt32());
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"Owner read took {watch.Elapsed}");
+    }
+
+    [Fact]
     public async Task Estimates_include_embedded_zeros_and_unicode_only_in_visible_history()
     {
         var owner = await app.LoggedIn();

@@ -2,7 +2,7 @@
 
 A chat app in which one person talks with several AIs. In a **shared** chat every AI sees everything. In a **private** chat each AI sees only the owner's messages meant for it and its own.
 
-**Status:** in development. Step 2 of 5 adds the owner web app. Synthetic local use only. E6 (HTTPS proxy) and N2 (login flood) block going online. R1 (deleted text) and rehearsed recovery are also scheduled for step 4.
+**Status:** in development. Step 002.1 stabilizes the owner web app. Synthetic local use only. E6 (HTTPS proxy) and N2 (login flood) block going online. On local HTTP/1.1 six tabs can exhaust the browser’s per-site connections. Step 4 must verify HTTP/2 with multiple tabs. R1 (deleted text) and rehearsed recovery are also scheduled for step 4.
 
 - What we are building: [docs/brief.md](docs/brief.md)
 - Current work and next step: [docs/work/](docs/work/), reviews: [docs/reviews/](docs/reviews/)
@@ -33,15 +33,18 @@ Create a synthetic participant with **Invite AI**. Copy its link before closing.
 
 **Settings** supplies a live default pause threshold of 20. Override it at creation or in **Chat options** (1–500). Lowering a limit keeps the streak. Continue resumes all participants in this chat. A private reply resumes only its recipient. The per-minute throttle is separate.
 
-The browser holds drafts in memory until reload or sign-out. After an uncertain send, **Retry** reuses its ID while the draft and recipient are unchanged. Reconnection fetches pages after the last displayed sequence. Basic lists, emphasis and code are supported. Images and HTML stay literal.
+The browser holds drafts in memory until reload or sign-out. After an uncertain send, **Retry** reuses its ID while the draft and recipient are unchanged. The latest 50 messages open first. Load older or newer pages to navigate a window of up to 150 mounted messages. New messages jumps to the latest history. Long outages can return you to the latest page. Basic lists, emphasis and code are supported. Messages over 100 lines or the formatting budget are shown in full as plain text. Images and HTML stay literal.
 
-### Step 2 API additions
+Idle streams send a named heartbeat every 15 seconds. After 30 seconds of silence the page reconnects. Ordinary requests time out after 15 seconds. Selecting a chat, sending or returning to the tab can interrupt backoff. Heartbeats alone do not renew login. Automatic reads and reconnects can extend the sliding login, so sign out on unattended devices.
+
+### Owner web API additions
 
 All owner routes below use the existing cookie and changing requests require the matching Origin.
 
 | Method and route | Contract |
 |---|---|
 | GET /api/owner/events | Server-Sent Events. Each sync hint requests a refresh, including on connection. No chat data in the stream |
+| GET /api/owner/chats/{id}/history | Up to 50 messages in chronological order. Omit cursors for latest, or pass one exclusive positive sequence with before or after. The more flag refers to the requested direction. The existing messages feed is unchanged |
 | GET /api/owner/version | Running app version |
 | POST /api/owner/chats | Optional pauseAfter override alongside title and mode |
 | GET /api/owner/chats/{id} | Effective pauseAfter, inherited flag and participant streaks, status and usage |
@@ -55,7 +58,7 @@ Example synthetic report
 {"inputTokens":120,"outputTokens":40,"contextUsed":8200,"contextSize":10000}
 ```
 
-Include at least one metric. Token counts are integers from 0 to 1 billion. Context requires both values and a positive size at least as large as usage. Optional nonnegative decimals include tokensPerSecond (up to 10 million), sessionCostUsd (up to 1 million) and planUsedPercent (up to 100). These are unverified reports for display only. Do not send a source or participant ID. Measured figures await the step 5 bridge. Missing metrics are unavailable. The context warning starts at 80%. Chat estimates divide participant-visible text characters by four and round up.
+Include at least one metric. Token counts are integers from 0 to 1 billion. Context requires both values and a positive size at least as large as usage. Optional nonnegative decimals include tokensPerSecond (up to 10 million), sessionCostUsd (up to 1 million) and planUsedPercent (up to 100). These are unverified reports for display only. Do not send a source or participant ID. Measured figures await the deferred V1.1 bridge. Missing metrics are unavailable. The context warning starts at 80%. Chat estimates divide participant-visible Unicode scalar count, including embedded NULs, by four and round up.
 
 Storage adds chat_pause, invite_generation and usage_report on startup. Existing chats inherit the current default. Before development upgrades, stop the app and preserve the whole synthetic appdata directory. For rollback stop the new build and run the previous version on a separate pre-change copy including keys.
 

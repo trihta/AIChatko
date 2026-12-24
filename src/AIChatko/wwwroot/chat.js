@@ -49,12 +49,13 @@ async function request(path, method = 'GET', body) {
             headers:body ? {'Content-Type':'application/json'} : {},
             body:body ? JSON.stringify(body) : undefined
         })
-        if (response.status === 401 && source) leave()
         text = await response.text()
     } finally { clearTimeout(timeout) }
     if (leaving) throw new Error('Session ended')
     const result = text ? JSON.parse(text) : {}
     if (!response.ok) {
+        // A rejected current password is also 401, but the session is still valid.
+        if (response.status === 401 && source && result.error === 'login_required') leave()
         const delay = Number(response.headers.get('Retry-After'))
         throw Object.assign(new Error(result.error + (delay ? ' · retry in ' + delay + 's' : '')),
             {status:response.status, delay})
