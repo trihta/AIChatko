@@ -22,7 +22,9 @@
 <small id="live" role="status">Connecting…</small><button class="mobile" id="people" aria-controls="panel" aria-expanded="false">People</button></header>
 <div id="empty"><h2>Start a conversation</h2><p>Choose who can read the replies before you invite an AI.</p><button id="start">＋ New chat</button></div>
 <section id="conversation" hidden>
-<div id="mode"></div><div id="messages" role="log" tabindex="0" aria-label="Messages"></div>
+<div id="mode"></div><button id="older" hidden>Load older messages ↑</button>
+<div id="messages" role="log" tabindex="0" aria-label="Messages"></div>
+<button id="newer" hidden>Load newer messages ↓</button>
 <button id="jump" hidden>New messages ↓</button>
 <div id="paused" hidden><span id="reason"></span> <button id="resume">Continue all</button></div>
 <form id="composer"><select id="to" aria-label="Recipient"></select>

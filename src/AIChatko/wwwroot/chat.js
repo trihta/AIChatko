@@ -2,16 +2,18 @@ import {node, message, participant} from './render.js'
 const $ = id => document.getElementById(id)
 const show = id => $(id).showModal()
 const val = id => $(id).value
-let selected, details, source, after = 0, pending = false, running = false, renew, confirmAction
+let selected, details, source, pending = false, running = false, renew, confirmAction
 const drafts = new Map()
 const chat = () => '/chats/' + selected
 const draft = () => drafts.get(selected)
 const option = (title, value) => new Option(title,value)
 
-let leaving = false
+let leaving = false, watchdog, lastBeat
+let cycle = 0
 function leave() {
     if (leaving) return
     leaving = true
+    clearTimeout(watchdog)
     clearTimeout(retryTimer)
     source?.close()
     drafts.clear()
@@ -38,15 +40,21 @@ function action(fn) {
     }
 }
 async function request(path, method = 'GET', body) {
-    const response = await fetch('/api/owner' + path, {
-        method, cache:'no-store', redirect:'error',
-        headers:body ? {'Content-Type':'application/json'} : {},
-        body:body ? JSON.stringify(body) : undefined
-    })
-    const text = await response.text()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15000)
+    let response, text
+    try {
+        response = await fetch('/api/owner' + path, {
+            method, cache:'no-store', redirect:'error', signal:controller.signal,
+            headers:body ? {'Content-Type':'application/json'} : {},
+            body:body ? JSON.stringify(body) : undefined
+        })
+        text = await response.text()
+    } finally { clearTimeout(timeout) }
     if (leaving) throw new Error('Session ended')
     const result = text ? JSON.parse(text) : {}
     if (!response.ok) {
+        // A rejected current password is also 401, but the session is still valid.
         if (response.status === 401 && source && result.error === 'login_required') leave()
         const delay = Number(response.headers.get('Retry-After'))
         throw Object.assign(new Error(result.error + (delay ? ' · retry in ' + delay + 's' : '')),
@@ -75,9 +83,7 @@ function select(id) {
     if (selected === id) return
     selected = id
     details = null
-    after = 0
-    $('messages').replaceChildren()
-    $('jump').hidden = true
+    timeline.reset()
     $('conversation').hidden = true
     $('participants').replaceChildren()
     $('heading').textContent = 'AIChatko'
@@ -115,7 +121,7 @@ function drawDetails(data) {
         : 'Private · Each AI sees only its replies and your messages to it or everyone.'
     $('options').disabled = $('invite').disabled = false
     $('options').textContent = 'Chat options · Pause at ' + data.pauseAfter + (data.inherited ? ' (default)' : '')
-    const paused = people.filter(p => p.streak >= data.pauseAfter)
+    const paused = people.filter(p => p.active && p.streak >= data.pauseAfter)
     $('paused').hidden = !paused.length
     $('reason').textContent = (shared ? 'AI replies' : paused.map(p => p.name).join(', ')) + ' paused · limit ' + data.pauseAfter
     $('resume').textContent = shared ? 'Continue' : 'Continue all'
@@ -142,10 +148,10 @@ function bottom() {
     $('messages').scrollTop = $('messages').scrollHeight
     $('jump').hidden = true
 }
-async function reconcile() {
+async function reconcile(token) {
     const before = selected
     const chats = await request('/chats')
-    if (before !== selected) return
+    if (token !== cycle || before !== selected) return
     const list = $('list')
     const existing = new Map([...list.children].map(item => [item.dataset.id, item]))
     // Titles and modes are immutable. New chats precede existing chats.
@@ -156,7 +162,10 @@ async function reconcile() {
             item = node('button', c.title)
             item.dataset.id = key
             item.append(node('small', c.mode))
-            item.onclick = () => select(c.id)
+            item.onclick = () => {
+                select(c.id)
+                recover()
+            }
             list.prepend(item)
         }
         item.classList.toggle('chosen', selected === c.id)
@@ -174,28 +183,119 @@ async function reconcile() {
     if (!selected) return
     const id = selected
     const data = await request(chat())
-    if (id !== selected) return
+    if (token !== cycle || id !== selected) return
     drawDetails(data)
-    const log = $('messages')
-    do {
-        const page = await request(chat() + '/messages?after=' + after)
-        if (id !== selected) return
-        const follow = after === 0 || log.scrollHeight - log.clientHeight - log.scrollTop < 50
-        for (const m of page.messages) {
-            if (m.seq <= after) continue
-            log.append(message(m))
-            after = m.seq
-        }
-        if (follow) bottom()
-        else if (page.messages.length) $('jump').hidden = false
-        if (!page.more) break
-    } while (true)
+    await timeline.sync()
 }
+// The DOM is a contiguous window. Never infer adjacent sequence numbers across gaps.
+function historyWindow() {
+    const log = $('messages')
+    const older = $('older'), newer = $('newer'), jump = $('jump')
+    let first, last, generation = 0, busy = false
+    const nearEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop < 50
+    const at = item => Number(item.dataset.seq)
+    function reset() {
+        generation++
+        first = last = undefined
+        busy = false
+        log.replaceChildren()
+        older.hidden = newer.hidden = jump.hidden = true
+        older.disabled = newer.disabled = false
+    }
+    function controls(moreBefore, moreAfter) {
+        older.hidden = !moreBefore
+        newer.hidden = !moreAfter
+        jump.hidden = !moreAfter
+    }
+    function add(rows, prepend) {
+        const nodes = rows.map(m => {
+            const item = message(m)
+            item.dataset.seq = m.seq
+            return item
+        })
+        const anchor = prepend ? log.firstElementChild : null
+        const top = anchor?.getBoundingClientRect().top
+        if (prepend) log.prepend(...nodes)
+        else log.append(...nodes)
+        const trimmed = log.childElementCount > 150
+        while (log.childElementCount > 150)
+            (prepend ? log.lastElementChild : log.firstElementChild).remove()
+        if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - top
+        first = log.firstElementChild && at(log.firstElementChild)
+        last = log.lastElementChild && at(log.lastElementChild)
+        return trimmed
+    }
+    async function latest() {
+        const token = ++generation
+        const page = await request(chat() + '/history')
+        if (token !== generation) return
+        log.replaceChildren()
+        add(page.messages, false)
+        controls(page.more, false)
+        bottom()
+    }
+    async function sync() {
+        if (busy || !newer.hidden) return
+        if (!last) return latest()
+        const token = generation
+        const page = await request(chat() + '/history?after=' + last)
+        if (token !== generation || !page.messages.length) return
+        const follow = nearEnd()
+        if (!follow && log.childElementCount + page.messages.length > 150) {
+            controls(!older.hidden, true)
+            return
+        }
+        // Catch up after a long outage with one latest page. Older pages remain reachable.
+        if (follow && page.more) return latest()
+        const trimmed = add(page.messages, false)
+        controls(trimmed || !older.hidden, page.more)
+        if (follow) bottom()
+        else jump.hidden = false
+    }
+    async function navigate(direction) {
+        if (busy || !selected) return
+        busy = true
+        older.disabled = newer.disabled = true
+        const id = selected
+        const token = ++generation
+        try {
+            if (direction === 'latest') {
+                await latest()
+                return
+            }
+            const back = direction === 'before'
+            const page = await request(chat() + '/history?' + direction + '=' + (back ? first : last))
+            if (token !== generation) return
+            const trimmed = add(page.messages, back)
+            if (back) controls(page.more, trimmed || !newer.hidden)
+            else {
+                controls(trimmed || !older.hidden, page.more)
+                if (page.messages.length) log.children[log.childElementCount - page.messages.length].scrollIntoView({block:'start'})
+            }
+        } finally {
+            if (selected === id) {
+                busy = false
+                older.disabled = newer.disabled = false
+                refresh()
+            }
+        }
+    }
+    older.onclick = action(() => navigate('before'))
+    newer.onclick = action(() => navigate('after'))
+    jump.onclick = action(() => newer.hidden ? bottom() : navigate('latest'))
+    log.addEventListener('scroll', () => {
+        if (newer.hidden && nearEnd()) jump.hidden = true
+    })
+    return {reset, sync}
+}
+const timeline = historyWindow()
 const initialDelay = 2000
 let retryTimer = null, retryDelay = initialDelay
 
 function retry() {
     if (leaving || retryTimer !== null) return
+    cycle++
+    clearTimeout(watchdog)
     // Stop native EventSource retries so stream and read failures share one clock.
     source?.close()
     $('live').textContent = 'Reconnecting…'
@@ -211,9 +311,11 @@ async function refresh() {
     try {
         while (pending && retryTimer === null) {
             pending = false
-            await reconcile()
+            const token = cycle
+            try { await reconcile(token) }
+            catch (e) { if (cycle === token) throw e }
         }
-        if (!leaving && source?.readyState === EventSource.OPEN) {
+        if (!leaving && retryTimer === null && source?.readyState === EventSource.OPEN) {
             retryDelay = initialDelay
             $('live').textContent = 'Live'
         }
@@ -226,17 +328,39 @@ function connect() {
     clearTimeout(retryTimer)
     retryTimer = null
     source?.close()
+    const token = ++cycle
+    $('live').textContent = 'Reconnecting…'
     const stream = new EventSource('/api/owner/events')
     source = stream
-    stream.onmessage = () => { if (source === stream) refresh() }
-    stream.onerror = () => { if (source === stream) retry() }
+    function activity() {
+        if (cycle !== token || leaving) return
+        lastBeat = Date.now()
+        clearTimeout(watchdog)
+        watchdog = setTimeout(() => { if (cycle === token) retry() }, 30000)
+    }
+    activity() // Also bound the initial connection attempt.
+    stream.addEventListener?.('heartbeat', activity)
+    stream.onmessage = () => {
+        if (cycle !== token) return
+        activity()
+        refresh()
+    }
+    stream.onerror = () => { if (cycle === token) retry() }
     refresh()
+}
+function recover() {
+    if (leaving) return
+    if (retryTimer !== null || Date.now() - lastBeat >= 30000) connect()
+    else refresh()
 }
 function start() {
     $('login').hidden = true
     $('workspace').hidden = false
     connect()
     window.addEventListener('online', connect)
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) recover()
+    })
     window.addEventListener('pageshow', event => { if (event.persisted) leave() })
     setInterval(() => {
         if (details?.participants.some(p => p.active && Date.parse(p.expiresAt) <= Date.now())) refresh()
@@ -258,13 +382,13 @@ $('login').onsubmit = action(async () => {
     } finally { $('password').value = '' }
 })
 $('logout').onclick = action(async () => { await post('/logout'); leave() })
-$('jump').onclick = bottom
 $('resume').onclick = action(() => post(chat() + '/continue'))
 $('draft').oninput = $('to').onchange = () => {
     Object.assign(draft(), {text:val('draft'),to:val('to'),key:null})
     $('send').textContent = 'Send'
 }
 $('composer').onsubmit = action(async () => {
+    if (retryTimer !== null) recover()
     const item = draft()
     item.key ||= crypto.randomUUID()
     const key = item.key
@@ -275,7 +399,7 @@ $('composer').onsubmit = action(async () => {
             item.key = null
             if (item === draft()) { $('draft').value = ''; $('send').textContent = 'Send' }
         }
-        refresh()
+        recover()
     } catch(e) {
         if (item === draft() && item.key === key) $('send').textContent = 'Retry'
         throw e
@@ -285,6 +409,12 @@ $('composer').onsubmit = action(async () => {
 $('menu').onclick = () => openDrawer('sidebar', 'menu')
 $('people').onclick = () => openDrawer('panel', 'people')
 $('closePanel').onclick = $('closeMenu').onclick = dismiss
+document.addEventListener('click', event => {
+    if (!opener || event.target.closest('.drawer, dialog') || document.querySelector('dialog[open]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    dismiss()
+}, true)
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) dismiss()
 })

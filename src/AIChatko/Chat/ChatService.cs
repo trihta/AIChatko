@@ -19,8 +19,10 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
              OR (m.sender_id IS NULL AND m.to_owner = 0 AND (m.recipient_id IS NULL OR m.recipient_id = $me)))
         """;
 
+    // Bind and read UTF-8 by explicit byte length so embedded NULs survive the provider.
+    // The column still stores TEXT. Owner and AI reads and idempotent retries share this path.
     private const string SelectMessage = """
-        SELECT m.seq, m.id, ifnull(s.name, 'Owner'), CASE WHEN m.to_owner THEN 'Owner' ELSE t.name END, m.text, m.sent_at, m.sender_id
+        SELECT m.seq, m.id, ifnull(s.name, 'Owner'), CASE WHEN m.to_owner THEN 'Owner' ELSE t.name END, CAST(m.text AS BLOB), m.sent_at, m.sender_id
         FROM message m
         LEFT JOIN participant s ON s.id = m.sender_id
         LEFT JOIN participant t ON t.id = m.recipient_id
@@ -243,10 +245,10 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
     {
         db.Exec("""
             INSERT INTO message(id, chat_id, sender_id, recipient_id, to_owner, text, send_id, sent_at)
-            VALUES($id, $chat, $sender, $recipient, $toOwner, $text, $send, $now)
+            VALUES($id, $chat, $sender, $recipient, $toOwner, CAST($text AS TEXT), $send, $now)
             """,
             ("$id", Guid.NewGuid().ToString()), ("$chat", chatId), ("$sender", senderId), ("$recipient", recipient?.Id),
-            ("$toOwner", recipient is { Id: null }), ("$text", message.Text), ("$send", message.SendId), ("$now", Now()));
+            ("$toOwner", recipient is { Id: null }), ("$text", Encoding.UTF8.GetBytes(message.Text)), ("$send", message.SendId), ("$now", Now()));
         return db.Query($"{SelectMessage} WHERE m.seq = last_insert_rowid()", ReadMessage).Single();
     }
 
@@ -330,7 +332,7 @@ public sealed partial class ChatService(Database database, Settings settings, Ma
         [("$chat", caller.ChatId), ("$me", caller.ParticipantId), ("$private", caller.Mode == ChatMode.Private ? 1 : 0)];
 
     private static Row ReadMessage(SqliteDataReader r) => new(r.GetInt64(0),
-        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), r.GetString(4), Time(r.GetInt64(5))),
+        new MessageView(Guid.Parse(r.GetString(1)), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3), Encoding.UTF8.GetString(r.GetFieldValue<byte[]>(4)), Time(r.GetInt64(5))),
         r.IsDBNull(6) ? null : r.GetInt64(6));
 
     private static OwnerMessageView ForOwner(Row row) =>
