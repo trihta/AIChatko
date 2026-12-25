@@ -163,3 +163,20 @@ The sections above describe the first pass on `c679aa2` and stay as written.
 - **Independence:** this reviewer wrote the two repairs in `tests/AIChatko.Tests/LiveBrowserTests.cs`, 43 lines added and 7 deleted, and cannot clear them. Someone else must recheck that commit. No product code changed, so the conclusions on the app stand.
 - **Checks:** 148 tests and both scans passed, [Run 51680283383](https://github.com/trihta/AIChatko/actions/runs/51680283383). The full suite also passed five of five times in the reviewer's workspace.
 - **Next:** independent recheck of `96a4ff6`, then Tilen approves the exact final commit. No merge or deployment has been made.
+
+## Independent recheck of W13 and W14 · 2026-12-25
+
+**Cleared for owner decision.** Codex authored the original 002.1 implementation. Claude authored the test repair. Codex did not contribute to that repair and independently rechecked only that delta. The earlier product review stands.
+
+- Repair `96a4ff6148657bc56d6e3495c5269f613020b17e` changed only `tests/AIChatko.Tests/LiveBrowserTests.cs` (+43 −7). The [comparison from the reviewed product to the requested head](https://github.com/trihta/AIChatko/compare/c679aa291a1cbc6b540fd4aa14c91b92199f376d...8933e5b920c0a0b261fd5af187c6fa9013fdf594) contains only that test file and two records. The entire `src/` tree is identical. The change after the repair through the requested head is documentation only.
+- Head `8933e5b920c0a0b261fd5af187c6fa9013fdf594` passed [run 51680519343](https://github.com/trihta/AIChatko/actions/runs/51680519343). Release build, JS syntax, all 148 tests (48 chat, 31 AI access, 28 owner, 4 storage, 37 web, zero skipped), package scan and Gitleaks directory and history scans passed.
+- [Independent run 51734153404](https://github.com/trihta/AIChatko/actions/runs/51734153404) passed the same suite plus [one temporary verification harness](https://github.com/trihta/AIChatko/blob/0166ce417e207cc6133d22aa254bcdaf382cd9f0/tests/AIChatko.Tests/IndependentRecheck.cs). It exported a disposable archive, removed itself before building and checked the repair's Git blobs for the tests (`827c1885ef29f2e76eebd7d86a751ea7751b9f0b`) and chat.js (`f5cecfb812de2ccad403b67699fb220f755eb5f9`). Only that archive received the fault. The harness is removed in the commit appending this record.
+
+| Finding | Result | Independent evidence |
+|---|---|---|
+| W13 | Passed | Both Silent tests passed individually with the original code. Emptying only the 30-second watchdog callback in connect() caused both to fail individually. The connecting stream stayed at readyState 0 instead of 2. The open stream stayed Live instead of showing Reconnecting. The original blob was restored and reverified. |
+| W14 | Passed | 15 of 15 separate filtered dotnet test invocations passed with exactly one test selected each time. The waits precede the exact five-attempt assertion. Recovery still requires Live and zero writes. |
+
+**Assertion scope.** No required state or count was dropped. Both silent cases check the original stream before and after the deadline, advancing 20 then 11 seconds. The open case now proves Live before the timeout. One timing tolerance is looser. Its final label check switched from an explicit 1,200 ms wait to Playwright's default assertion wait. It therefore does not certify the old 1,200 ms UI response bound. The mutation checks establish watchdog sensitivity.
+
+**Security and organization.** Passed for the test repair. No product, permission, dependency or workflow changes. No scan exclusions. The proposed branch relative to a72a5a2 at 8933e5b totals +1,082 −77, above the 1,000-line trigger and already subject to High review. Prior coverage plus this recheck covers the product and test changes. W15–W17 remain open and nonblocking. Existing owner decisions and delivery holds stand. Tilen's exact final approval and green checks on the final revision are required before merge. No merge or deployment authorized here.
